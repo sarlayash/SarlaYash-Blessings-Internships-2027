@@ -130,14 +130,26 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
     }
   };
 
+  const isDispatched =
+    intern.status === 'sent' ||
+    intern.status === 'acknowledged' ||
+    intern.status === 'accepted';
   const statusLabel =
-    intern.status === 'sent'
+    intern.status === 'accepted'
+      ? 'Offer Accepted'
+      : intern.status === 'acknowledged'
+      ? 'Terms Acknowledged'
+      : intern.status === 'sent'
       ? 'Sent'
       : intern.status === 'downloaded'
       ? 'PDF Downloaded'
       : 'Ready to send';
   const statusColor =
-    intern.status === 'sent'
+    intern.status === 'accepted'
+      ? 'text-[#15803D] font-semibold'
+      : intern.status === 'acknowledged'
+      ? 'text-[#0369A1]'
+      : intern.status === 'sent'
       ? 'text-[#15803D]'
       : intern.status === 'downloaded'
       ? 'text-[#1E3A8A]'
@@ -225,7 +237,7 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
               <Printer className="w-3.5 h-3.5" />
               Print
             </button>
-            {intern.status !== 'sent' && (
+            {!isDispatched && (
               <button
                 type="button"
                 onClick={() => onMarkSent(intern)}
@@ -240,6 +252,45 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-6">
+          {(intern.learnerLastSeenAt ||
+            intern.acknowledgedAt ||
+            intern.acceptedAt ||
+            intern.learnerNote) && (
+            <div className="max-w-[794px] mx-auto mb-5 bg-white border border-[#E2E8F0] rounded-lg px-5 py-4 grid sm:grid-cols-2 gap-3 text-[12.5px]">
+              {intern.learnerLastSeenAt && (
+                <div>
+                  <div className="text-[#64748B]">Last Learner Portal Access</div>
+                  <div className="font-medium text-[#0F172A]">
+                    {formatShortDateTime(intern.learnerLastSeenAt)}
+                    {intern.learnerViewCount ? ` · ${intern.learnerViewCount}× viewed` : ''}
+                  </div>
+                </div>
+              )}
+              {intern.acknowledgedAt && (
+                <div>
+                  <div className="text-[#64748B]">Terms Acknowledged</div>
+                  <div className="font-medium text-[#0369A1]">
+                    {formatShortDateTime(intern.acknowledgedAt)}
+                  </div>
+                </div>
+              )}
+              {intern.acceptedAt && (
+                <div>
+                  <div className="text-[#64748B]">Digital Acceptance Signature</div>
+                  <div className="font-semibold text-[#15803D]">
+                    {intern.acceptedSignature || intern.name} · {formatShortDateTime(intern.acceptedAt)}
+                  </div>
+                </div>
+              )}
+              {intern.learnerNote && (
+                <div className="sm:col-span-2">
+                  <div className="text-[#64748B]">Learner Note / Preference</div>
+                  <div className="text-[#1E293B] mt-0.5">{intern.learnerNote}</div>
+                </div>
+              )}
+            </div>
+          )}
+
           {tab === 'preview' && (
             <div className="max-w-[794px] mx-auto">
               <OfferLetterPreview offer={offer} />

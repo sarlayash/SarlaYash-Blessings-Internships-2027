@@ -17,6 +17,9 @@ const ACTION_LABELS: Record<ActivityEntry['action'], string> = {
   marked_sent: 'Offer Sent',
   template_updated: 'Template Updated',
   intern_deleted: 'Intern Removed',
+  learner_accessed: 'Learner Accessed',
+  offer_acknowledged: 'Offer Acknowledged',
+  offer_accepted: 'Offer Accepted',
 };
 
 export const ActivityView: React.FC<ActivityViewProps> = ({ entries, loading }) => {

@@ -118,9 +118,9 @@ export function buildOfferPdfDoc(
 
   const pageWidth = 210;
   const pageHeight = 297;
-  const marginX = 16;
-  const contentWidth = pageWidth - marginX * 2; // 178mm
-  const bottomLimit = pageHeight - 17;
+  const marginX = 14;
+  const contentWidth = pageWidth - marginX * 2; // 182mm
+  const bottomLimit = pageHeight - 13;
 
   const accent = hexToRgb(offer.accentColor || '#0F172A');
   const tintBg = mixWithWhite(accent, 0.94);
@@ -141,7 +141,7 @@ export function buildOfferPdfDoc(
   let y = 12;
 
   const drawFooter = (currentPage: number) => {
-    const footerY = pageHeight - 9.5;
+    const footerY = pageHeight - 7.5;
     pdf.setDrawColor(...borderLight);
     pdf.setLineWidth(0.25);
     pdf.line(marginX, footerY - 3.6, pageWidth - marginX, footerY - 3.6);
@@ -216,8 +216,8 @@ export function buildOfferPdfDoc(
       );
       // Thin refined gold accent bar directly beneath banner
       pdf.setFillColor(...goldLine);
-      pdf.rect(0, bannerHeight, pageWidth, 1.0, 'F');
-      y = bannerHeight + 6.5;
+      pdf.rect(0, bannerHeight, pageWidth, 0.9, 'F');
+      y = bannerHeight + 4.8;
     } catch {
       pdf.setFillColor(...accent);
       pdf.rect(0, 0, pageWidth, 4.5, 'F');
@@ -271,52 +271,52 @@ export function buildOfferPdfDoc(
     align: 'right',
   });
 
-  y += 8.2;
+  y += 6.8;
   pdf.setDrawColor(...borderLight);
   pdf.setLineWidth(0.3);
   pdf.line(marginX, y, pageWidth - marginX, y);
-  y += 5.5;
+  y += 4.3;
 
   // --- RECIPIENT ---
   pdf.setFont(bodyFont, 'bold');
-  pdf.setFontSize(9.5);
+  pdf.setFontSize(9.2);
   pdf.setTextColor(...inkPrimary);
   pdf.text(sanitizePdfText(offer.name), marginX, y);
-  y += 3.9;
+  y += 3.5;
 
   pdf.setFont(bodyFont, 'normal');
-  pdf.setFontSize(8.5);
+  pdf.setFontSize(8.1);
   pdf.setTextColor(...inkSecondary);
   pdf.text(sanitizePdfText(offer.email), marginX, y);
-  y += 6.2;
+  y += 5.0;
 
   // --- SUBJECT LINE ---
   if (isEditorial) {
     pdf.setFont(headingFont, 'bold');
-    pdf.setFontSize(10.5);
+    pdf.setFontSize(10.0);
     pdf.setTextColor(...accent);
     pdf.text(sanitizePdfText(offer.subjectLine), marginX, y);
-    y += 1.8;
+    y += 1.5;
     pdf.setDrawColor(...accent);
     pdf.setLineWidth(0.35);
     pdf.line(marginX, y, pageWidth - marginX, y);
-    y += 5.5;
+    y += 4.5;
   } else {
     pdf.setFillColor(...tintBg);
-    pdf.rect(marginX, y - 3.9, contentWidth, 7.6, 'F');
+    pdf.rect(marginX, y - 3.6, contentWidth, 6.8, 'F');
     pdf.setFont(headingFont, 'bold');
-    pdf.setFontSize(9.6);
+    pdf.setFontSize(9.2);
     pdf.setTextColor(...accent);
-    pdf.text(sanitizePdfText(offer.subjectLine), marginX + 3.5, y + 1.0);
-    y += 8.2;
+    pdf.text(sanitizePdfText(offer.subjectLine), marginX + 3.5, y + 0.8);
+    y += 6.8;
   }
 
   // --- GREETING & OPENING ---
-  writeWrapped(offer.greeting, marginX, contentWidth, 9.1, 4.3, 'normal', inkPrimary);
-  y += 1.8;
+  writeWrapped(offer.greeting, marginX, contentWidth, 8.5, 3.65, 'normal', inkPrimary);
+  y += 1.1;
 
-  writeWrapped(offer.openingParagraph, marginX, contentWidth, 8.7, 4.1, 'normal', inkPrimary);
-  y += 2.6;
+  writeWrapped(offer.openingParagraph, marginX, contentWidth, 8.1, 3.55, 'normal', inkPrimary);
+  y += 1.8;
 
   // --- KEY INTERNSHIP TERMS TABLE (dynamic multi-line height) ---
   const rawSummaryRows: Array<[string, string]> = [
@@ -332,16 +332,16 @@ export function buildOfferPdfDoc(
   const summaryRows = rawSummaryRows.filter(([, val]) => Boolean(val && val.trim()));
 
   pdf.setFont(bodyFont, 'normal');
-  pdf.setFontSize(8.1);
+  pdf.setFontSize(7.7);
   const measuredRows = summaryRows.map(([label, value]) => {
-    const wrappedLines = pdf.splitTextToSize(sanitizePdfText(value), contentWidth - 42) as string[];
+    const wrappedLines = pdf.splitTextToSize(sanitizePdfText(value), contentWidth - 40) as string[];
     const lines = wrappedLines.length > 0 ? wrappedLines : [''];
-    const height = Math.max(5.5, lines.length * 3.6 + 2.0);
+    const height = Math.max(4.7, lines.length * 3.15 + 1.6);
     return { label, lines, height };
   });
 
   const tableHeight = measuredRows.reduce((sum, r) => sum + r.height, 0);
-  ensureSpace(tableHeight + 8);
+  ensureSpace(tableHeight + 6);
 
   pdf.setDrawColor(...borderLight);
   pdf.setLineWidth(0.25);
@@ -364,15 +364,15 @@ export function buildOfferPdfDoc(
     }
 
     pdf.setFont(bodyFont, 'bold');
-    pdf.setFontSize(7.9);
+    pdf.setFontSize(7.5);
     pdf.setTextColor(...inkSecondary);
-    pdf.text(row.label, marginX + 3, rowY + 3.7);
+    pdf.text(row.label, marginX + 2.8, rowY + 3.25);
 
     pdf.setFont(bodyFont, 'normal');
-    pdf.setFontSize(8.1);
+    pdf.setFontSize(7.7);
     pdf.setTextColor(...inkPrimary);
     row.lines.forEach((line, lineIdx) => {
-      pdf.text(line, marginX + 39, rowY + 3.7 + lineIdx * 3.6);
+      pdf.text(line, marginX + 37, rowY + 3.25 + lineIdx * 3.15);
     });
 
     rowY += row.height;
@@ -384,58 +384,58 @@ export function buildOfferPdfDoc(
     pdf.line(marginX, y + tableHeight, pageWidth - marginX, y + tableHeight);
   }
 
-  y += tableHeight + 5.0;
+  y += tableHeight + 4.0;
 
   // --- RESPONSIBILITIES ---
   if (offer.responsibilitiesParagraph.trim()) {
-    writeWrapped(offer.responsibilitiesParagraph, marginX, contentWidth, 8.7, 4.1, 'normal', inkPrimary);
-    y += 2.6;
+    writeWrapped(offer.responsibilitiesParagraph, marginX, contentWidth, 8.1, 3.55, 'normal', inkPrimary);
+    y += 1.8;
   }
 
   // --- TERMS & CONDITIONS BULLETS ---
   if (offer.termsBullets.length > 0) {
-    ensureSpace(12);
+    ensureSpace(10);
     pdf.setFont(headingFont, 'bold');
-    pdf.setFontSize(8.9);
+    pdf.setFontSize(8.4);
     pdf.setTextColor(...accent);
     pdf.text('Terms & Conditions', marginX, y);
-    y += 4.2;
+    y += 3.5;
 
     for (const bullet of offer.termsBullets) {
       pdf.setFont(bodyFont, 'normal');
-      pdf.setFontSize(8.3);
+      pdf.setFontSize(7.75);
       pdf.setTextColor(...inkPrimary);
-      const lines = pdf.splitTextToSize(sanitizePdfText(bullet), contentWidth - 5.5) as string[];
-      ensureSpace(lines.length * 3.8 + 1.0);
+      const lines = pdf.splitTextToSize(sanitizePdfText(bullet), contentWidth - 5.2) as string[];
+      ensureSpace(lines.length * 3.3 + 0.7);
       pdf.setFillColor(...accent);
-      pdf.circle(marginX + 1.4, y - 0.9, 0.65, 'F');
+      pdf.circle(marginX + 1.3, y - 0.85, 0.58, 'F');
       lines.forEach((line) => {
-        pdf.text(line, marginX + 4.5, y);
-        y += 3.8;
+        pdf.text(line, marginX + 4.2, y);
+        y += 3.3;
       });
-      y += 0.9;
+      y += 0.65;
     }
-    y += 1.6;
+    y += 1.1;
   }
 
   // --- OPTIONAL PER-INTERN NOTE ---
   if (offer.customNote.trim()) {
-    ensureSpace(12);
+    ensureSpace(10);
     pdf.setFont(headingFont, 'bold');
-    pdf.setFontSize(8.4);
+    pdf.setFontSize(8.0);
     pdf.setTextColor(...accent);
     pdf.text('Additional Note', marginX, y);
-    y += 3.9;
-    writeWrapped(offer.customNote, marginX, contentWidth, 8.4, 3.9, 'italic', inkSecondary);
-    y += 2.0;
+    y += 3.4;
+    writeWrapped(offer.customNote, marginX, contentWidth, 7.9, 3.45, 'italic', inkSecondary);
+    y += 1.5;
   }
 
   // --- CLOSING ---
-  writeWrapped(offer.closingParagraph, marginX, contentWidth, 8.7, 4.1, 'normal', inkPrimary);
-  y += 6.0;
+  writeWrapped(offer.closingParagraph, marginX, contentWidth, 8.05, 3.55, 'normal', inkPrimary);
+  y += 4.5;
 
   // --- SIGNATURE BLOCK + VECTOR QR VERIFICATION ---
-  ensureSpace(30);
+  ensureSpace(28);
   const sigTopY = y;
 
   pdf.setFont(bodyFont, 'normal');

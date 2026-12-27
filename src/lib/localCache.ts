@@ -1,10 +1,19 @@
-import { ActivityEntry, InternRecord, OfferTemplate } from '../types';
+import {
+  ActivityEntry,
+  AppNotification,
+  InternRecord,
+  OfferTemplate,
+  SharedOfferRecord,
+} from '../types';
 
 const STORAGE_VERSION = 'v1';
 
 function key(uid: string, bucket: 'template' | 'interns' | 'activity'): string {
   return `offerdesk_${STORAGE_VERSION}_${uid}_${bucket}`;
 }
+
+const SHARED_OFFERS_KEY = `offerdesk_${STORAGE_VERSION}_shared_offers`;
+const SHARED_NOTIFS_KEY = `offerdesk_${STORAGE_VERSION}_shared_notifications`;
 
 export function loadLocalTemplate(uid: string): OfferTemplate | null {
   try {
@@ -56,5 +65,102 @@ export function saveLocalActivity(uid: string, entries: ActivityEntry[]): void {
     localStorage.setItem(key(uid, 'activity'), JSON.stringify(entries.slice(0, 120)));
   } catch {
     // Ignore storage quota failures
+  }
+}
+
+// --- Shared local browser mirrors so Admin <-> Learner demo works even before Firestore rules are published ---
+
+export function loadLocalSharedOffers(): Record<string, SharedOfferRecord> {
+  try {
+    const raw = localStorage.getItem(SHARED_OFFERS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, SharedOfferRecord>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function upsertLocalSharedOffer(offer: SharedOfferRecord): void {
+  try {
+    const map = loadLocalSharedOffers();
+    map[offer.email.trim().toLowerCase()] = offer;
+    localStorage.setItem(SHARED_OFFERS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore quota failures
+  }
+}
+
+export function removeLocalSharedOffer(email: string): void {
+  try {
+    const map = loadLocalSharedOffers();
+    delete map[email.trim().toLowerCase()];
+    localStorage.setItem(SHARED_OFFERS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore quota failures
+  }
+}
+
+export function loadLocalNotificationsForEmail(email: string): AppNotification[] {
+  try {
+    const clean = email.trim().toLowerCase();
+    const raw = localStorage.getItem(SHARED_NOTIFS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as AppNotification[])
+      .filter((n) => n.recipientEmail.trim().toLowerCase() === clean)
+      .sort((a, b) => b.createdAt - a.createdAt);
+  } catch {
+    return [];
+  }
+}
+
+export function appendLocalNotification(
+  notif: Omit<AppNotification, 'id' | 'createdAt' | 'read'>
+): AppNotification {
+  const full: AppNotification = {
+    ...notif,
+    recipientEmail: notif.recipientEmail.trim().toLowerCase(),
+    actorEmail: notif.actorEmail.trim().toLowerCase(),
+    id: `local_notif_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    read: false,
+    createdAt: Date.now(),
+  };
+  try {
+    const raw = localStorage.getItem(SHARED_NOTIFS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    const list = Array.isArray(parsed) ? (parsed as AppNotification[]) : [];
+    localStorage.setItem(SHARED_NOTIFS_KEY, JSON.stringify([full, ...list].slice(0, 300)));
+  } catch {
+    // Ignore quota failures
+  }
+  return full;
+}
+
+export function markLocalNotificationRead(notifId: string): void {
+  try {
+    const raw = localStorage.getItem(SHARED_NOTIFS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return;
+    const next = (parsed as AppNotification[]).map((n) =>
+      n.id === notifId ? { ...n, read: true } : n
+    );
+    localStorage.setItem(SHARED_NOTIFS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore quota failures
+  }
+}
+
+export function markAllLocalNotificationsRead(email: string): void {
+  try {
+    const clean = email.trim().toLowerCase();
+    const raw = localStorage.getItem(SHARED_NOTIFS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return;
+    const next = (parsed as AppNotification[]).map((n) =>
+      n.recipientEmail.trim().toLowerCase() === clean ? { ...n, read: true } : n
+    );
+    localStorage.setItem(SHARED_NOTIFS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore quota failures
   }
 }

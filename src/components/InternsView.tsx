@@ -68,7 +68,10 @@ export const InternsView: React.FC<InternsViewProps> = ({
     const ready = interns.filter((i) => i.status === 'ready').length;
     const downloaded = interns.filter((i) => i.status === 'downloaded').length;
     const sent = interns.filter((i) => i.status === 'sent').length;
-    return { total: interns.length, ready, downloaded, sent };
+    const acknowledged = interns.filter((i) => i.status === 'acknowledged').length;
+    const accepted = interns.filter((i) => i.status === 'accepted').length;
+    const dispatched = sent + acknowledged + accepted;
+    return { total: interns.length, ready, downloaded, sent, acknowledged, accepted, dispatched };
   }, [interns]);
 
   const filtered = useMemo(() => {
@@ -165,7 +168,7 @@ export const InternsView: React.FC<InternsViewProps> = ({
   return (
     <div className="space-y-6">
       {/* KPI Summary Strip — flat single surface with hairline dividers */}
-      <section className="bg-white border border-[#E2E8F0] rounded-lg grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#E2E8F0]">
+      <section className="bg-white border border-[#E2E8F0] rounded-lg grid grid-cols-2 lg:grid-cols-5 divide-y lg:divide-y-0 lg:divide-x divide-[#E2E8F0]">
         <div className="px-5 py-4">
           <div className="text-[12.5px] text-[#64748B]">Total interns</div>
           <div className="text-[26px] font-bold text-[#0F172A] tabular-nums mt-0.5 leading-tight font-display">
@@ -185,9 +188,15 @@ export const InternsView: React.FC<InternsViewProps> = ({
           </div>
         </div>
         <div className="px-5 py-4">
-          <div className="text-[12.5px] text-[#64748B]">Offers sent</div>
+          <div className="text-[12.5px] text-[#64748B]">Sent / Ack.</div>
+          <div className="text-[26px] font-bold text-[#0369A1] tabular-nums mt-0.5 leading-tight font-display">
+            {counts.sent + counts.acknowledged}
+          </div>
+        </div>
+        <div className="px-5 py-4 col-span-2 lg:col-span-1">
+          <div className="text-[12.5px] text-[#64748B]">Accepted</div>
           <div className="text-[26px] font-bold text-[#15803D] tabular-nums mt-0.5 leading-tight font-display">
-            {counts.sent}
+            {counts.accepted}
           </div>
         </div>
       </section>
@@ -264,15 +273,17 @@ export const InternsView: React.FC<InternsViewProps> = ({
         {/* Filter & Search bar */}
         <div className="px-5 py-3.5 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-1 p-1 bg-[#F1F5F9] rounded-md">
-              {(
-                [
-                  ['all', `All (${counts.total})`],
-                  ['ready', `Ready (${counts.ready})`],
-                  ['downloaded', `Downloaded (${counts.downloaded})`],
-                  ['sent', `Sent (${counts.sent})`],
-                ] as Array<[StatusFilter, string]>
-              ).map(([key, label]) => (
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F1F5F9] rounded-md">
+                {(
+                  [
+                    ['all', `All (${counts.total})`],
+                    ['ready', `Ready (${counts.ready})`],
+                    ['downloaded', `Downloaded (${counts.downloaded})`],
+                    ['sent', `Sent (${counts.sent})`],
+                    ['acknowledged', `Ack. (${counts.acknowledged})`],
+                    ['accepted', `Accepted (${counts.accepted})`],
+                  ] as Array<[StatusFilter, string]>
+                ).map(([key, label]) => (
                 <button
                   key={key}
                   type="button"
@@ -434,13 +445,21 @@ export const InternsView: React.FC<InternsViewProps> = ({
                 {filtered.map((intern) => {
                   const resolved = resolveOfferForIntern(template, intern);
                   const statusText =
-                    intern.status === 'sent'
+                    intern.status === 'accepted'
+                      ? 'Accepted'
+                      : intern.status === 'acknowledged'
+                      ? 'Acknowledged'
+                      : intern.status === 'sent'
                       ? 'Sent'
                       : intern.status === 'downloaded'
                       ? 'Downloaded'
                       : 'Ready';
                   const statusClass =
-                    intern.status === 'sent'
+                    intern.status === 'accepted'
+                      ? 'text-[#15803D] font-semibold'
+                      : intern.status === 'acknowledged'
+                      ? 'text-[#0369A1]'
+                      : intern.status === 'sent'
                       ? 'text-[#15803D]'
                       : intern.status === 'downloaded'
                       ? 'text-[#1E3A8A]'
@@ -487,9 +506,21 @@ export const InternsView: React.FC<InternsViewProps> = ({
                             · {intern.downloadCount}× PDF
                           </span>
                         )}
+                        {intern.acceptedSignature && intern.status === 'accepted' && (
+                          <div className="text-[11px] text-[#15803D] truncate max-w-[160px]">
+                            Signed: {intern.acceptedSignature}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-3 text-right text-[12px] text-[#64748B] tabular-nums whitespace-nowrap">
-                        {formatShortDateTime(intern.sentAt || intern.downloadedAt || intern.updatedAt)}
+                        {formatShortDateTime(
+                          intern.acceptedAt ||
+                            intern.acknowledgedAt ||
+                            intern.learnerLastSeenAt ||
+                            intern.sentAt ||
+                            intern.downloadedAt ||
+                            intern.updatedAt
+                        )}
                       </td>
                       <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
@@ -540,10 +571,10 @@ export const InternsView: React.FC<InternsViewProps> = ({
         )}
 
         {/* Helpful footer strip when unsent offers exist */}
-        {counts.total > 0 && counts.sent < counts.total && (
+        {counts.total > 0 && counts.dispatched < counts.total && (
           <div className="px-5 py-3 bg-[#F8FAFC] border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
             <span className="text-[#475569] tabular-nums">
-              {counts.total - counts.sent} offer letter{counts.total - counts.sent === 1 ? '' : 's'} still pending send.
+              {counts.total - counts.dispatched} offer letter{counts.total - counts.dispatched === 1 ? '' : 's'} still pending send.
             </span>
             <button
               type="button"
@@ -551,7 +582,7 @@ export const InternsView: React.FC<InternsViewProps> = ({
               className="inline-flex items-center gap-1.5 font-medium text-[#1E3A8A] hover:text-[#0F172A] cursor-pointer whitespace-nowrap shrink-0"
             >
               <Send className="w-3.5 h-3.5" />
-              Preview &amp; Send All ({counts.total - counts.sent})
+              Preview &amp; Send All ({counts.total - counts.dispatched})
             </button>
           </div>
         )}

@@ -1,0 +1,655 @@
+import React, { useMemo, useState } from 'react';
+import { User } from 'firebase/auth';
+import {
+  Bell,
+  CheckCheck,
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  FileText,
+  LogOut,
+  Mail,
+  MessageSquare,
+  Send,
+  ShieldCheck,
+  UserCheck,
+} from 'lucide-react';
+import {
+  ACKNOWLEDGMENT_CRITERIA,
+  ADMIN_NOTIFICATION_EMAILS,
+  buildAdminNotifyGmailHref,
+  buildAdminNotifyMailtoHref,
+  formatShortDateTime,
+  PROGRAM_FAQS,
+  resolveOfferForIntern,
+} from '../lib/defaults';
+import { OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
+import { AppNotification, SharedOfferRecord } from '../types';
+import { OfferLetterPreview } from './OfferLetterPreview';
+import { PWAInstallButton } from './PWAInstallButton';
+
+interface LearnerPortalViewProps {
+  user: User;
+  offer: SharedOfferRecord | null;
+  notifications: AppNotification[];
+  loading: boolean;
+  onSignOut: () => void;
+  onDownloadPdf: (offer: SharedOfferRecord) => Promise<void>;
+  onAcknowledge: (offer: SharedOfferRecord, criteria: string[]) => Promise<void>;
+  onAccept: (offer: SharedOfferRecord, signature: string, note: string) => Promise<void>;
+  onSendQuestion: (message: string, offer: SharedOfferRecord | null) => Promise<void>;
+  onMarkNotifRead: (notifId: string) => void;
+  onMarkAllNotifsRead: () => void;
+}
+
+type LearnerTab = 'offer' | 'accept' | 'ask' | 'notifications';
+
+export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
+  user,
+  offer,
+  notifications,
+  loading,
+  onSignOut,
+  onDownloadPdf,
+  onAcknowledge,
+  onAccept,
+  onSendQuestion,
+  onMarkNotifRead,
+  onMarkAllNotifsRead,
+}) => {
+  const [tab, setTab] = useState<LearnerTab>('offer');
+  const [checkedCriteria, setCheckedCriteria] = useState<Set<number>>(new Set());
+  const [signature, setSignature] = useState(user.displayName || '');
+  const [acceptNote, setAcceptNote] = useState('');
+  const [questionText, setQuestionText] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const unreadCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
+
+  const resolvedOffer = useMemo(
+    () => (offer ? resolveOfferForIntern(offer.templateSnapshot, offer) : null),
+    [offer]
+  );
+
+  const allCriteriaChecked = checkedCriteria.size === ACKNOWLEDGMENT_CRITERIA.length;
+
+  const toggleCriterion = (idx: number) => {
+    setCheckedCriteria((prev) => {
+      const next = new Set(prev);
+      if (next.has(idx)) next.delete(idx);
+      else next.add(idx);
+      return next;
+    });
+  };
+
+  const handleAcknowledgeClick = async () => {
+    if (!offer || !allCriteriaChecked || busy) return;
+    setBusy(true);
+    try {
+      await onAcknowledge(offer, [...ACKNOWLEDGMENT_CRITERIA]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAcceptSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!offer || !signature.trim() || busy) return;
+    if (!offer.acknowledgedAt && !allCriteriaChecked) return;
+    setBusy(true);
+    try {
+      if (!offer.acknowledgedAt) {
+        await onAcknowledge(offer, [...ACKNOWLEDGMENT_CRITERIA]);
+      }
+      await onAccept(offer, signature.trim(), acceptNote.trim());
+      setAcceptNote('');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleQuestionSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!questionText.trim() || busy) return;
+    setBusy(true);
+    try {
+      await onSendQuestion(questionText.trim(), offer);
+      setQuestionText('');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const notifyEmailSubject = offer
+    ? `Intern Update — ${offer.name} (${offer.offerRef})`
+    : `Learner Inquiry — ${user.displayName || user.email}`;
+  const notifyEmailBody = offer
+    ? `Hello SarlaYash Team,\n\nI am writing regarding my offer letter (${offer.offerRef}) for ${offer.name} (${user.email}).\n\n${questionText || 'I have accessed the OfferDesk Learner Portal.'}\n\nThank you,\n${user.displayName || offer.name}`
+    : `Hello SarlaYash Team,\n\nI signed in with ${user.email} to check my SarlaYash Blessings Internships 2027 offer letter.\n\n${questionText || 'Name:\nPreferred duration (30/60/90 days):\nDomain / Role:'}\n`;
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
+      {/* Header */}
+      <header className="h-16 bg-white border-b border-[#E2E8F0] px-4 lg:px-10 flex items-center justify-between gap-3 sticky top-0 z-20 no-print">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="text-[16px] font-bold tracking-tight text-[#0F172A] font-display whitespace-nowrap">
+            OfferDesk
+          </span>
+          <span className="text-[#CBD5E1]" aria-hidden="true">|</span>
+          <span className="text-[13px] font-medium text-[#475569] truncate">
+            Learner Portal
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="hidden sm:block">
+            <PWAInstallButton variant="header" />
+          </div>
+          <button
+            type="button"
+            onClick={() => setTab('notifications')}
+            className="relative inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] cursor-pointer"
+          >
+            <Bell className="w-4 h-4" />
+            <span className="hidden sm:inline">Alerts</span>
+            {unreadCount > 0 && (
+              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#7F1D1D] text-white text-[10px] font-mono tabular-nums flex items-center justify-center">
+                {unreadCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Sign out</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Official SarlaYash stage banner */}
+      <section className="w-full bg-[#08080A] border-b-[3px] border-[#CAA040] no-print">
+        <div className="max-w-[1180px] mx-auto">
+          <img
+            src={OFFICIAL_BANNER_URL}
+            alt="SarlaYash Learning Solutions LLP"
+            referrerPolicy="no-referrer"
+            className="w-full h-auto block object-cover"
+            style={{ aspectRatio: '1247 / 333' }}
+          />
+        </div>
+      </section>
+
+      <main className="flex-1 max-w-[1180px] w-full mx-auto px-4 lg:px-10 py-6 space-y-6">
+        {/* Signed-in learner bar */}
+        <div className="bg-white border border-[#E2E8F0] rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            {user.photoURL ? (
+              <img
+                src={user.photoURL}
+                alt={user.displayName || 'Learner'}
+                referrerPolicy="no-referrer"
+                className="w-10 h-10 rounded-full border border-[#E2E8F0] object-cover shrink-0"
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-full bg-[#0F172A] text-white flex items-center justify-center text-[14px] font-semibold shrink-0">
+                {(user.displayName || user.email || 'L').charAt(0).toUpperCase()}
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="text-[15px] font-bold text-[#0F172A] truncate">
+                {user.displayName || 'Learner'}
+              </div>
+              <div className="text-[12.5px] font-mono text-[#64748B] truncate">
+                {user.email}
+              </div>
+            </div>
+          </div>
+
+          {offer && (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="font-mono text-[12px] text-[#475569]">{offer.offerRef}</span>
+              <span
+                className={`text-[12.5px] font-semibold ${
+                  offer.status === 'accepted'
+                    ? 'text-[#15803D]'
+                    : offer.status === 'acknowledged'
+                    ? 'text-[#1E3A8A]'
+                    : 'text-[#B45309]'
+                }`}
+              >
+                {offer.status === 'accepted'
+                  ? 'Offer Accepted'
+                  : offer.status === 'acknowledged'
+                  ? 'Terms Acknowledged'
+                  : 'Pending Your Review'}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Navigation tabs */}
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-[#E2E8F0] pb-3 no-print">
+          {(
+            [
+              ['offer', 'My Offer Letter', <FileText key="f" className="w-4 h-4" />],
+              ['accept', 'Acknowledge & Accept', <UserCheck key="u" className="w-4 h-4" />],
+              ['ask', 'Questions / Updates', <MessageSquare key="m" className="w-4 h-4" />],
+              [
+                'notifications',
+                `Notifications${unreadCount > 0 ? ` (${unreadCount})` : ''}`,
+                <Bell key="b" className="w-4 h-4" />,
+              ],
+            ] as Array<[LearnerTab, string, React.ReactNode]>
+          ).map(([key, label, icon]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTab(key)}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                tab === key
+                  ? 'bg-[#0F172A] text-white'
+                  : 'bg-white border border-[#E2E8F0] text-[#475569] hover:text-[#0F172A]'
+              }`}
+            >
+              {icon}
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {/* Loading */}
+        {loading ? (
+          <div className="bg-white border border-[#E2E8F0] rounded-lg p-8 space-y-4">
+            <div className="h-6 bg-[#F1F5F9] rounded w-1/3 animate-pulse" />
+            <div className="h-48 bg-[#F1F5F9] rounded animate-pulse" />
+          </div>
+        ) : !offer && tab !== 'notifications' && tab !== 'ask' ? (
+          /* No Offer Yet State */
+          <div className="space-y-6">
+            <section className="bg-white border border-[#E2E8F0] rounded-lg p-8 text-center space-y-4">
+              <ShieldCheck className="w-10 h-10 text-[#475569] mx-auto" />
+              <h2 className="text-[19px] font-bold text-[#0F172A]">
+                No offer letter issued for {user.email} yet
+              </h2>
+              <p className="text-[14px] text-[#475569] max-w-xl mx-auto leading-relaxed">
+                For privacy, learners can only view, download, and acknowledge an offer letter issued to their exact verified Google email. We have logged your sign-in notification for the administrator ({ADMIN_NOTIFICATION_EMAILS.join(' & ')}).
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                <a
+                  href={`mailto:namaste@sarlayash.com?subject=${encodeURIComponent(
+                    'Application — SarlaYash Blessings Internships 2027'
+                  )}&body=${encodeURIComponent(
+                    `Name: ${user.displayName || ''}\nGoogle Email: ${user.email || ''}\nPreferred Duration (30 / 60 / 90 days):\nDomain / Role:`
+                  )}`}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-[13px] font-medium text-white bg-[#7F1D1D] rounded-md hover:bg-[#991B1B]"
+                >
+                  <Mail className="w-4 h-4" />
+                  Apply at namaste@sarlayash.com
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setTab('ask')}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-[13px] font-medium text-[#0F172A] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] cursor-pointer"
+                >
+                  <MessageSquare className="w-4 h-4" />
+                  Message Admin
+                </button>
+              </div>
+            </section>
+
+            {/* Quick FAQ Reference */}
+            <section className="bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-4">
+              <h3 className="text-[15px] font-bold text-[#0F172A]">
+                Before You Join — Key Programme FAQs
+              </h3>
+              <div className="divide-y divide-[#E2E8F0]">
+                {PROGRAM_FAQS.map((faq) => (
+                  <div key={faq.question} className="py-3.5 first:pt-0 last:pb-0">
+                    <div className="text-[13.5px] font-semibold text-[#0F172A]">{faq.question}</div>
+                    <p className="text-[13px] text-[#475569] mt-1 leading-relaxed">{faq.answer}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        ) : (
+          <>
+            {/* Tab: My Offer Letter */}
+            {tab === 'offer' && offer && resolvedOffer && (
+              <div className="space-y-4">
+                <div className="bg-white border border-[#E2E8F0] rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="text-[14px] font-semibold text-[#0F172A]">
+                      {resolvedOffer.role}
+                    </div>
+                    <div className="text-[12.5px] text-[#64748B]">
+                      {resolvedOffer.startDateFormatted} · {resolvedOffer.duration} · {resolvedOffer.workMode}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onDownloadPdf(offer)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                      Download Offer PDF
+                    </button>
+                    {offer.status !== 'accepted' && (
+                      <button
+                        type="button"
+                        onClick={() => setTab('accept')}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium text-white bg-[#15803D] rounded-md hover:bg-[#166534] cursor-pointer"
+                      >
+                        <UserCheck className="w-4 h-4" />
+                        Acknowledge &amp; Accept
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {offer.status === 'accepted' && (
+                  <div className="bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg px-5 py-3.5 flex items-center gap-2.5 text-[13px] text-[#14532D]">
+                    <CheckCircle2 className="w-5 h-5 text-[#15803D] shrink-0" />
+                    <span>
+                      You formally accepted this offer as <strong>{offer.acceptedSignature || offer.name}</strong> on{' '}
+                      {formatShortDateTime(offer.acceptedAt)}.
+                    </span>
+                  </div>
+                )}
+
+                <div className="bg-[#EEF2F6] border border-[#E2E8F0] rounded-lg p-4 lg:p-7 overflow-x-auto">
+                  <OfferLetterPreview offer={resolvedOffer} />
+                </div>
+              </div>
+            )}
+
+            {/* Tab: Acknowledge & Accept */}
+            {tab === 'accept' && offer && (
+              <div className="max-w-3xl space-y-5">
+                {offer.status === 'accepted' ? (
+                  <section className="bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg p-6 space-y-2">
+                    <div className="flex items-center gap-2.5 text-[#14532D]">
+                      <CheckCircle2 className="w-6 h-6 text-[#15803D]" />
+                      <h2 className="text-[18px] font-bold">Offer Letter Accepted</h2>
+                    </div>
+                    <p className="text-[13.5px] text-[#166534] leading-relaxed">
+                      Signed digitally as <strong>{offer.acceptedSignature || offer.name}</strong> ({offer.email}) on{' '}
+                      <strong>{formatShortDateTime(offer.acceptedAt)}</strong> for reference{' '}
+                      <span className="font-mono">{offer.offerRef}</span>. The administrator has been notified.
+                    </p>
+                    <div className="pt-2">
+                      <button
+                        type="button"
+                        onClick={() => onDownloadPdf(offer)}
+                        className="inline-flex items-center gap-2 px-4 py-2 text-[13px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] cursor-pointer"
+                      >
+                        <Download className="w-4 h-4" />
+                        Download QR-Verified PDF
+                      </button>
+                    </div>
+                  </section>
+                ) : (
+                  <form
+                    onSubmit={handleAcceptSubmit}
+                    className="bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-5"
+                  >
+                    <div>
+                      <h2 className="text-[17px] font-bold text-[#0F172A]">
+                        Acknowledge Programme Terms &amp; Accept Offer
+                      </h2>
+                      <p className="text-[13px] text-[#64748B] mt-1">
+                        Every confirmation is timestamped and shared with the administrator ({ADMIN_NOTIFICATION_EMAILS.join(' & ')}).
+                      </p>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {ACKNOWLEDGMENT_CRITERIA.map((text, idx) => (
+                        <label
+                          key={idx}
+                          className="flex items-start gap-3 p-3.5 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] hover:bg-white cursor-pointer transition-colors"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={offer.acknowledgedAt ? true : checkedCriteria.has(idx)}
+                            disabled={Boolean(offer.acknowledgedAt)}
+                            onChange={() => toggleCriterion(idx)}
+                            className="mt-0.5 rounded border-[#CBD5E1] accent-[#0F172A] cursor-pointer shrink-0"
+                          />
+                          <span className="text-[13px] text-[#1E293B] leading-relaxed">
+                            {text}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+
+                    {offer.acknowledgedAt ? (
+                      <div className="text-[12.5px] font-medium text-[#1E3A8A] flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4" />
+                        Terms acknowledged on {formatShortDateTime(offer.acknowledgedAt)}
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!allCriteriaChecked || busy}
+                        onClick={handleAcknowledgeClick}
+                        className="inline-flex items-center gap-2 px-4 py-2 text-[13px] font-medium text-[#1E3A8A] bg-[#EFF6FF] border border-[#BFDBFE] rounded-md hover:bg-[#DBEAFE] disabled:opacity-50 cursor-pointer"
+                      >
+                        <UserCheck className="w-4 h-4" />
+                        Acknowledge Terms Only
+                      </button>
+                    )}
+
+                    <div className="pt-4 border-t border-[#E2E8F0] space-y-4">
+                      <div>
+                        <label
+                          htmlFor="accept-signature"
+                          className="block text-[12.5px] font-semibold text-[#334155] mb-1"
+                        >
+                          Digital Signature (type your full name)
+                        </label>
+                        <input
+                          id="accept-signature"
+                          type="text"
+                          required
+                          value={signature}
+                          onChange={(e) => setSignature(e.target.value)}
+                          placeholder={offer.name}
+                          className="w-full h-[40px] px-3.5 text-[14px] border border-[#CBD5E1] rounded-md focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="accept-note"
+                          className="block text-[12.5px] font-medium text-[#334155] mb-1"
+                        >
+                          Preferred duration / domain note (optional)
+                        </label>
+                        <textarea
+                          id="accept-note"
+                          rows={2}
+                          value={acceptNote}
+                          onChange={(e) => setAcceptNote(e.target.value)}
+                          placeholder="e.g., 60 Days · Web Development / AI & Generative AI"
+                          className="w-full px-3.5 py-2 text-[13px] border border-[#CBD5E1] rounded-md focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15 resize-y"
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button
+                          type="submit"
+                          disabled={
+                            busy || !signature.trim() || (!offer.acknowledgedAt && !allCriteriaChecked)
+                          }
+                          className="inline-flex items-center gap-2 px-5 py-2.5 text-[13.5px] font-semibold text-white bg-[#15803D] rounded-md hover:bg-[#166534] disabled:opacity-50 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          {busy ? 'Submitting…' : 'Acknowledge & Accept Offer'}
+                        </button>
+                        <a
+                          href={buildAdminNotifyGmailHref(
+                            `Offer Accepted — ${offer.name} (${offer.offerRef})`,
+                            `Hello Kapil & SarlaYash Team,\n\nI have reviewed, acknowledged, and accepted my offer letter (${offer.offerRef}) for SarlaYash Blessings Internships 2027.\n\nSigned by: ${signature || offer.name}\nEmail: ${user.email}\nNote: ${acceptNote || '—'}`
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#1E3A8A] hover:underline"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          Also email confirmation to admin
+                        </a>
+                      </div>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
+
+            {/* Tab: Questions / Updates */}
+            {tab === 'ask' && (
+              <div className="max-w-2xl space-y-5">
+                <form
+                  onSubmit={handleQuestionSubmit}
+                  className="bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-4"
+                >
+                  <div>
+                    <h2 className="text-[16px] font-bold text-[#0F172A]">
+                      Ask a question or notify the admin
+                    </h2>
+                    <p className="text-[13px] text-[#64748B] mt-0.5">
+                      We respect thoughtful questions before you join. Sending creates an instant in-app alert for the administrator.
+                    </p>
+                  </div>
+                  <textarea
+                    rows={4}
+                    required
+                    value={questionText}
+                    onChange={(e) => setQuestionText(e.target.value)}
+                    placeholder="Ask about the ₹250 weekly deposit refund criteria, project domains, schedule (1 hr daily / 20 working days per month), or report a detail correction…"
+                    className="w-full px-3.5 py-2.5 text-[13.5px] border border-[#CBD5E1] rounded-md focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15 resize-y"
+                  />
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="submit"
+                      disabled={busy || !questionText.trim()}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] disabled:opacity-50 cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      {busy ? 'Sending…' : 'Send In-App Alert'}
+                    </button>
+                    <a
+                      href={buildAdminNotifyGmailHref(notifyEmailSubject, notifyEmailBody)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[12.5px] font-medium text-[#1E3A8A] bg-white border border-[#BFDBFE] rounded-md hover:bg-[#EFF6FF]"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Email via Gmail
+                    </a>
+                    <a
+                      href={buildAdminNotifyMailtoHref(notifyEmailSubject, notifyEmailBody)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC]"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      Mail App
+                    </a>
+                  </div>
+                </form>
+
+                <div className="bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-3">
+                  <h3 className="text-[14.5px] font-bold text-[#0F172A]">
+                    Frequently Asked Questions
+                  </h3>
+                  <div className="divide-y divide-[#E2E8F0]">
+                    {PROGRAM_FAQS.map((faq) => (
+                      <div key={faq.question} className="py-3 first:pt-0 last:pb-0">
+                        <div className="text-[13px] font-semibold text-[#0F172A]">{faq.question}</div>
+                        <p className="text-[12.5px] text-[#475569] mt-1 leading-relaxed">{faq.answer}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Tab: Learner Notifications */}
+            {tab === 'notifications' && (
+              <div className="max-w-3xl bg-white border border-[#E2E8F0] rounded-lg overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-[#E2E8F0] flex items-center justify-between gap-3">
+                  <span className="text-[14px] font-semibold text-[#0F172A]">
+                    Your Notifications ({notifications.length})
+                  </span>
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={onMarkAllNotifsRead}
+                      className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#15803D] hover:underline cursor-pointer"
+                    >
+                      <CheckCheck className="w-3.5 h-3.5" />
+                      Mark All Read
+                    </button>
+                  )}
+                </div>
+
+                {notifications.length === 0 ? (
+                  <div className="px-6 py-14 text-center text-[13px] text-[#64748B]">
+                    No notifications yet. Updates about your offer letter will appear here.
+                  </div>
+                ) : (
+                  <ul className="divide-y divide-[#F1F5F9]">
+                    {notifications.map((n) => (
+                      <li
+                        key={n.id}
+                        className={`px-5 py-4 flex items-start justify-between gap-4 ${
+                          !n.read ? 'bg-[#F8FAFC]' : 'bg-white'
+                        }`}
+                      >
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex items-center gap-2">
+                            {!n.read && (
+                              <span className="w-2 h-2 rounded-full bg-[#7F1D1D] shrink-0" />
+                            )}
+                            <span className="text-[13.5px] font-semibold text-[#0F172A]">
+                              {n.title}
+                            </span>
+                          </div>
+                          <p className="text-[13px] text-[#475569] leading-relaxed">{n.message}</p>
+                          <div className="text-[11.5px] text-[#64748B]">
+                            {formatShortDateTime(n.createdAt)}
+                          </div>
+                        </div>
+                        {!n.read && (
+                          <button
+                            type="button"
+                            onClick={() => onMarkNotifRead(n.id)}
+                            className="px-2.5 py-1 text-[11.5px] font-medium text-[#334155] border border-[#CBD5E1] rounded hover:bg-[#F1F5F9] cursor-pointer shrink-0"
+                          >
+                            Read
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </main>
+
+      <footer className="border-t border-[#E2E8F0] bg-white px-5 py-4 text-center text-[12px] text-[#64748B] no-print">
+        SarlaYash Learning Solutions LLP · Legacy of Values. Future of Learning. · Powered By Kapil ·{' '}
+        <a href="mailto:namaste@sarlayash.com" className="hover:text-[#0F172A]">
+          namaste@sarlayash.com
+        </a>
+      </footer>
+    </div>
+  );
+};

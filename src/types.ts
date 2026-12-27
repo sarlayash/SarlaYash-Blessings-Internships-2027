@@ -1,6 +1,8 @@
 export type LetterStyle = 'executive' | 'editorial' | 'modern';
 
-export type InternStatus = 'ready' | 'downloaded' | 'sent';
+export type InternStatus = 'ready' | 'downloaded' | 'sent' | 'acknowledged' | 'accepted';
+
+export type UserRole = 'admin' | 'learner';
 
 export interface OfferTemplate {
   companyName: string;
@@ -67,6 +69,46 @@ export interface InternRecord {
   downloadedAt?: number;
   emailOpenedAt?: number;
   sentAt?: number;
+
+  // Learner portal tracking & acknowledgment/acceptance
+  learnerLastSeenAt?: number;
+  learnerViewCount?: number;
+  acknowledgedAt?: number;
+  acknowledgedCriteria?: string[];
+  acceptedAt?: number;
+  acceptedSignature?: string;
+  learnerNote?: string;
+}
+
+export interface SharedOfferRecord extends InternRecord {
+  adminUid: string;
+  templateSnapshot: OfferTemplate;
+}
+
+export type NotificationType =
+  | 'learner_signin'
+  | 'offer_viewed'
+  | 'offer_downloaded'
+  | 'offer_acknowledged'
+  | 'offer_accepted'
+  | 'learner_question'
+  | 'offer_issued'
+  | 'offer_updated'
+  | 'offer_sent';
+
+export interface AppNotification {
+  id: string;
+  recipientEmail: string; // lowercase email ('kapilnarula27july@gmail.com' for admin)
+  recipientRole: UserRole;
+  actorEmail: string;
+  actorName: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  offerRef?: string;
+  internName?: string;
+  read: boolean;
+  createdAt: number;
 }
 
 export interface ResolvedOffer {
@@ -116,7 +158,10 @@ export type ActivityAction =
   | 'email_copied'
   | 'marked_sent'
   | 'template_updated'
-  | 'intern_deleted';
+  | 'intern_deleted'
+  | 'offer_acknowledged'
+  | 'offer_accepted'
+  | 'learner_accessed';
 
 export interface ActivityEntry {
   id: string;
@@ -128,7 +173,7 @@ export interface ActivityEntry {
   createdAt: number;
 }
 
-export type AppView = 'interns' | 'builder' | 'dispatch' | 'activity';
+export type AppView = 'interns' | 'builder' | 'dispatch' | 'notifications' | 'activity';
 
 export interface ParsedInternCandidate {
   name: string;

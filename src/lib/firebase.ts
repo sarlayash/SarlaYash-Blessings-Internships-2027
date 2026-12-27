@@ -19,6 +19,12 @@ export function isAuthorizedAdmin(user: User | null | undefined): boolean {
   );
 }
 
+export function getUserRole(user: User | null | undefined): 'admin' | 'learner' | null {
+  if (!user || !user.email) return null;
+  if (user.emailVerified === false) return null;
+  return isAuthorizedAdmin(user) ? 'admin' : 'learner';
+}
+
 // User-provided Firebase client configuration
 export const firebaseConfig = {
   apiKey: 'AIzaSyD4Ji_owu1t4lbXNsF6GEiruGYDF1zsX0U',
@@ -36,18 +42,16 @@ export const db = getFirestore(app);
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({
   prompt: 'select_account',
-  login_hint: ADMIN_EMAIL,
 });
 
 export async function signInWithGoogle(): Promise<User> {
   const result = await signInWithPopup(auth, googleProvider);
-  if (!isAuthorizedAdmin(result.user)) {
-    const attempted = result.user.email || 'this account';
+  if (!result.user.email || result.user.emailVerified === false) {
     await signOut(auth);
     const err = new Error(
-      `Access denied for ${attempted}. Admin access is locked exclusively to ${ADMIN_EMAIL}.`
+      'Please sign in with a verified Google account email address.'
     ) as Error & { code?: string };
-    err.code = 'auth/unauthorized-admin';
+    err.code = 'auth/email-not-verified';
     throw err;
   }
   return result.user;
@@ -99,11 +103,19 @@ export function formatFirestoreError(
 export const RECOMMENDED_FIRESTORE_RULES = `rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isAdminOwner(userId) {
+    function isSignedIn() {
       return request.auth != null
         && request.auth.token.email_verified == true
-        && request.auth.token.email.lower() == '${ADMIN_EMAIL}'
-        && request.auth.uid == userId;
+        && request.auth.token.email is string;
+    }
+
+    function isFixedAdmin() {
+      return isSignedIn()
+        && request.auth.token.email.lower() == '${ADMIN_EMAIL}';
+    }
+
+    function isAdminOwner(userId) {
+      return isFixedAdmin() && request.auth.uid == userId;
     }
 
     match /users/{userId}/settings/{docId} {
@@ -116,6 +128,48 @@ service cloud.firestore {
 
     match /users/{userId}/activity/{activityId} {
       allow read, write: if isAdminOwner(userId);
+    }
+
+    match /offers/{emailLower} {
+      allow get: if isFixedAdmin()
+        || (isSignedIn() && request.auth.token.email.lower() == emailLower);
+      allow list, create, delete: if isFixedAdmin();
+      allow update: if isFixedAdmin()
+        || (isSignedIn()
+          && request.auth.token.email.lower() == emailLower
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status',
+            'downloadCount',
+            'downloadedAt',
+            'learnerLastSeenAt',
+            'learnerViewCount',
+            'acknowledgedAt',
+            'acknowledgedCriteria',
+            'acceptedAt',
+            'acceptedSignature',
+            'learnerNote',
+            'updatedAt'
+          ])
+          && request.resource.data.status in ['ready', 'downloaded', 'sent', 'acknowledged', 'accepted']);
+    }
+
+    match /notifications/{notifId} {
+      allow create: if isFixedAdmin()
+        || (isSignedIn()
+          && request.resource.data.actorEmail.lower() == request.auth.token.email.lower()
+          && request.resource.data.recipientEmail is string
+          && request.resource.data.read == false
+          && (
+            request.resource.data.recipientEmail.lower() == '${ADMIN_EMAIL}'
+            || request.resource.data.recipientEmail.lower() == request.auth.token.email.lower()
+          ));
+      allow read: if isFixedAdmin()
+        || (isSignedIn() && resource.data.recipientEmail.lower() == request.auth.token.email.lower());
+      allow update: if isFixedAdmin()
+        || (isSignedIn()
+          && resource.data.recipientEmail.lower() == request.auth.token.email.lower()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']));
+      allow delete: if isFixedAdmin();
     }
 
     match /{document=**} {

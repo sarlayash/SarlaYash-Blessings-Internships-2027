@@ -1,13 +1,19 @@
 rules_version = '2';
 
-// Hardened Firestore security rules for your Firebase project (sarlayash-mission-day-2).
-// Locks all reads and writes exclusively to the fixed admin email.
-// Apply in Firebase Console -> Firestore Database -> Rules.
+// Role-based Firestore security rules for OfferDesk (sarlayash-mission-day-2).
+// Admin: kapilnarula27july@gmail.com (full access to settings, interns, offers, activity, notifications)
+// Learner: any verified Google account (can ONLY read/acknowledge/accept their OWN offer letter and read their OWN notifications)
+// Apply in Firebase Console -> Firestore Database -> Rules -> Publish.
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isFixedAdmin() {
+    function isSignedIn() {
       return request.auth != null
         && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
+    }
+
+    function isFixedAdmin() {
+      return isSignedIn()
         && request.auth.token.email.lower() == 'kapilnarula27july@gmail.com';
     }
 
@@ -15,6 +21,7 @@ service cloud.firestore {
       return isFixedAdmin() && request.auth.uid == userId;
     }
 
+    // Admin-private settings, intern master list, and audit log
     match /users/{userId}/settings/{docId} {
       allow read, write: if isAdminOwner(userId);
     }
@@ -25,6 +32,54 @@ service cloud.firestore {
 
     match /users/{userId}/activity/{activityId} {
       allow read, write: if isAdminOwner(userId);
+    }
+
+    // Shared offer records keyed by lowercase intern email.
+    // Admin manages all; a learner can ONLY read their own single document (no listing others!)
+    // and can ONLY update access/download/acknowledgment/acceptance fields.
+    match /offers/{emailLower} {
+      allow get: if isFixedAdmin()
+        || (isSignedIn() && request.auth.token.email.lower() == emailLower);
+      allow list, create, delete: if isFixedAdmin();
+      allow update: if isFixedAdmin()
+        || (isSignedIn()
+          && request.auth.token.email.lower() == emailLower
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status',
+            'downloadCount',
+            'downloadedAt',
+            'learnerLastSeenAt',
+            'learnerViewCount',
+            'acknowledgedAt',
+            'acknowledgedCriteria',
+            'acceptedAt',
+            'acceptedSignature',
+            'learnerNote',
+            'updatedAt'
+          ])
+          && request.resource.data.status in ['ready', 'downloaded', 'sent', 'acknowledged', 'accepted']);
+    }
+
+    // In-app notifications for both admin and learners.
+    // Admin can send notifications to anyone; learners can only notify the admin
+    // or log a confirmation to themselves, and can only mark their own notifications read.
+    match /notifications/{notifId} {
+      allow create: if isFixedAdmin()
+        || (isSignedIn()
+          && request.resource.data.actorEmail.lower() == request.auth.token.email.lower()
+          && request.resource.data.recipientEmail is string
+          && request.resource.data.read == false
+          && (
+            request.resource.data.recipientEmail.lower() == 'kapilnarula27july@gmail.com'
+            || request.resource.data.recipientEmail.lower() == request.auth.token.email.lower()
+          ));
+      allow read: if isFixedAdmin()
+        || (isSignedIn() && resource.data.recipientEmail.lower() == request.auth.token.email.lower());
+      allow update: if isFixedAdmin()
+        || (isSignedIn()
+          && resource.data.recipientEmail.lower() == request.auth.token.email.lower()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']));
+      allow delete: if isFixedAdmin();
     }
 
     // Default deny for everything else

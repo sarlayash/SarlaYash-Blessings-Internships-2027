@@ -12,13 +12,16 @@ import {
   runTransaction,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
   ActivityAction,
   ActivityEntry,
+  AppNotification,
   InternRecord,
   OfferTemplate,
+  SharedOfferRecord,
 } from '../types';
 import {
   createDefaultTemplate,
@@ -26,7 +29,7 @@ import {
   getTodayIso,
   titleCaseName,
 } from './defaults';
-import { db, formatFirestoreError, OperationType } from './firebase';
+import { ADMIN_EMAIL, db, formatFirestoreError, OperationType } from './firebase';
 
 const LOGO_STORAGE_PREFIX = 'offerdesk_logo_';
 
@@ -378,7 +381,12 @@ export async function recordPdfDownload(
     await updateDoc(doc(db, 'users', uid, 'interns', intern.id), {
       downloadCount: increment(1),
       downloadedAt: now,
-      status: intern.status === 'sent' ? 'sent' : 'downloaded',
+      status:
+        intern.status === 'sent' ||
+        intern.status === 'acknowledged' ||
+        intern.status === 'accepted'
+          ? intern.status
+          : 'downloaded',
       updatedAt: now,
     });
     await logActivity(uid, 'pdf_downloaded', `Downloaded PDF offer letter for ${intern.name}`, {
@@ -490,4 +498,238 @@ export async function logActivity(
   } catch (error) {
     console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.CREATE, path)));
   }
+}
+
+// --- Shared email-keyed offer docs (`offers/{emailLower}`) & real-time notifications ---
+
+function stripUndefined<T extends Record<string, unknown>>(obj: T): Partial<T> {
+  const clean: Record<string, unknown> = {};
+  Object.keys(obj).forEach((k) => {
+    if (obj[k] !== undefined) clean[k] = obj[k];
+  });
+  return clean as Partial<T>;
+}
+
+function sharedOfferDocRef(email: string) {
+  return doc(db, 'offers', email.trim().toLowerCase());
+}
+
+function notificationsCollectionRef() {
+  return collection(db, 'notifications');
+}
+
+export async function publishSharedOffer(
+  adminUid: string,
+  intern: InternRecord,
+  template: OfferTemplate
+): Promise<void> {
+  const emailLower = intern.email.trim().toLowerCase();
+  const path = `offers/${emailLower}`;
+  try {
+    const payload = stripUndefined({
+      ...intern,
+      email: emailLower,
+      adminUid,
+      templateSnapshot: sanitizeTemplateForFirestore(template),
+      updatedAt: Date.now(),
+    });
+    await setDoc(sharedOfferDocRef(emailLower), payload, { merge: true });
+  } catch (error) {
+    console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.WRITE, path)));
+    throw error;
+  }
+}
+
+export async function syncSharedOffersBatch(
+  adminUid: string,
+  interns: InternRecord[],
+  template: OfferTemplate
+): Promise<void> {
+  if (interns.length === 0) return;
+  const safeTemplate = sanitizeTemplateForFirestore(template);
+  const now = Date.now();
+  // Firestore writeBatch limit is 500; chunk safely at 400
+  for (let i = 0; i < interns.length; i += 400) {
+    const chunk = interns.slice(i, i + 400);
+    const batch = writeBatch(db);
+    chunk.forEach((intern) => {
+      const emailLower = intern.email.trim().toLowerCase();
+      batch.set(
+        sharedOfferDocRef(emailLower),
+        stripUndefined({
+          ...intern,
+          email: emailLower,
+          adminUid,
+          templateSnapshot: safeTemplate,
+          updatedAt: now,
+        }),
+        { merge: true }
+      );
+    });
+    await batch.commit();
+  }
+}
+
+export async function deleteSharedOffer(email: string): Promise<void> {
+  const emailLower = email.trim().toLowerCase();
+  if (!emailLower) return;
+  await deleteDoc(sharedOfferDocRef(emailLower)).catch(() => {});
+}
+
+export function subscribeSharedOfferForLearner(
+  email: string,
+  onData: (offer: SharedOfferRecord | null) => void,
+  onError: (error: unknown) => void
+): () => void {
+  const emailLower = email.trim().toLowerCase();
+  const path = `offers/${emailLower}`;
+  return onSnapshot(
+    sharedOfferDocRef(emailLower),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const data = snap.data() as SharedOfferRecord;
+      onData({
+        ...data,
+        id: data.id || snap.id,
+        downloadCount: Number(data.downloadCount) || 0,
+      });
+    },
+    (error) => {
+      console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.GET, path)));
+      onError(error);
+    }
+  );
+}
+
+export function subscribeAllSharedOffersForAdmin(
+  onData: (offers: SharedOfferRecord[]) => void,
+  onError: (error: unknown) => void
+): () => void {
+  const path = 'offers';
+  const q = query(collection(db, 'offers'), limit(500));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows = snapshot.docs.map((d) => {
+        const data = d.data() as SharedOfferRecord;
+        return {
+          ...data,
+          id: data.id || d.id,
+          downloadCount: Number(data.downloadCount) || 0,
+        };
+      });
+      onData(rows);
+    },
+    (error) => {
+      console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.LIST, path)));
+      onError(error);
+    }
+  );
+}
+
+export async function updateSharedOfferByLearner(
+  email: string,
+  updates: Partial<
+    Pick<
+      InternRecord,
+      | 'status'
+      | 'downloadCount'
+      | 'downloadedAt'
+      | 'learnerLastSeenAt'
+      | 'learnerViewCount'
+      | 'acknowledgedAt'
+      | 'acknowledgedCriteria'
+      | 'acceptedAt'
+      | 'acceptedSignature'
+      | 'learnerNote'
+    >
+  >
+): Promise<void> {
+  const emailLower = email.trim().toLowerCase();
+  const path = `offers/${emailLower}`;
+  try {
+    await updateDoc(sharedOfferDocRef(emailLower), {
+      ...stripUndefined(updates as Record<string, unknown>),
+      updatedAt: Date.now(),
+    });
+  } catch (error) {
+    console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.UPDATE, path)));
+    throw error;
+  }
+}
+
+export async function createNotification(
+  notif: Omit<AppNotification, 'id' | 'createdAt' | 'read'>
+): Promise<void> {
+  const path = 'notifications';
+  try {
+    await addDoc(notificationsCollectionRef(), stripUndefined({
+      ...notif,
+      recipientEmail: notif.recipientEmail.trim().toLowerCase(),
+      actorEmail: notif.actorEmail.trim().toLowerCase(),
+      title: notif.title.slice(0, 140),
+      message: notif.message.slice(0, 600),
+      read: false,
+      createdAt: Date.now(),
+    }));
+  } catch (error) {
+    console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.CREATE, path)));
+    throw error;
+  }
+}
+
+export function subscribeNotificationsForEmail(
+  email: string,
+  onData: (notifications: AppNotification[]) => void,
+  onError: (error: unknown) => void
+): () => void {
+  const emailLower = email.trim().toLowerCase();
+  const path = `notifications?recipient=${emailLower}`;
+  // Query without orderBy to avoid requiring a composite Firestore index; sort client-side.
+  const q = query(
+    notificationsCollectionRef(),
+    where('recipientEmail', '==', emailLower),
+    limit(200)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows = snapshot.docs
+        .map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<AppNotification, 'id'>),
+        }))
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      onData(rows);
+    },
+    (error) => {
+      console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.LIST, path)));
+      onError(error);
+    }
+  );
+}
+
+export async function markNotificationRead(notifId: string): Promise<void> {
+  if (!notifId || notifId.startsWith('local_')) return;
+  await updateDoc(doc(db, 'notifications', notifId), { read: true }).catch(() => {});
+}
+
+export async function markAllNotificationsReadCloud(notifications: AppNotification[]): Promise<void> {
+  const unread = notifications.filter((n) => !n.read && !n.id.startsWith('local_'));
+  if (unread.length === 0) return;
+  for (let i = 0; i < unread.length; i += 400) {
+    const chunk = unread.slice(i, i + 400);
+    const batch = writeBatch(db);
+    chunk.forEach((n) => {
+      batch.update(doc(db, 'notifications', n.id), { read: true });
+    });
+    await batch.commit();
+  }
+}
+
+export function getAdminRecipientEmail(): string {
+  return ADMIN_EMAIL;
 }

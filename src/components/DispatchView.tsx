@@ -77,19 +77,22 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
     }
   }, [focusedIds.join(',')]);
 
+  const isDispatched = (status: InternRecord['status']) =>
+    status === 'sent' || status === 'acknowledged' || status === 'accepted';
+
   const queue = useMemo(() => {
     if (focusedSet.size > 0) {
       return interns.filter((i) => focusedSet.has(i.id));
     }
-    return showAll ? interns : interns.filter((i) => i.status !== 'sent');
+    return showAll ? interns : interns.filter((i) => !isDispatched(i.status));
   }, [interns, showAll, focusedSet]);
 
   const safeIndex = queue.length > 0 ? Math.min(activeIndex, queue.length - 1) : 0;
   const activeIntern = queue[safeIndex] || null;
 
-  const sentCount = interns.filter((i) => i.status === 'sent').length;
+  const sentCount = interns.filter((i) => isDispatched(i.status)).length;
   const pendingCount = interns.length - sentCount;
-  const unsentInQueue = queue.filter((i) => i.status !== 'sent');
+  const unsentInQueue = queue.filter((i) => !isDispatched(i.status));
 
   const copyText = async (
     value: string,
@@ -374,14 +377,22 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
                       <td className="py-3 px-3 whitespace-nowrap">
                         <div
                           className={`text-[12.5px] font-medium ${
-                            item.status === 'sent'
+                            item.status === 'accepted'
+                              ? 'text-[#15803D] font-semibold'
+                              : item.status === 'acknowledged'
+                              ? 'text-[#0369A1]'
+                              : item.status === 'sent'
                               ? 'text-[#15803D]'
                               : item.status === 'downloaded'
                               ? 'text-[#1E3A8A]'
                               : 'text-[#B45309]'
                           }`}
                         >
-                          {item.status === 'sent'
+                          {item.status === 'accepted'
+                            ? 'Accepted'
+                            : item.status === 'acknowledged'
+                            ? 'Acknowledged'
+                            : item.status === 'sent'
                             ? 'Sent'
                             : item.status === 'downloaded'
                             ? 'PDF Ready'
@@ -436,7 +447,7 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
                               <Mail className="w-3.5 h-3.5" />
                             </a>
                           )}
-                          {item.status !== 'sent' && (
+                          {!isDispatched(item.status) && (
                             <button
                               type="button"
                               onClick={() => onMarkSent(item)}
@@ -565,7 +576,7 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
                 </div>
               </div>
 
-              {activeIntern!.status !== 'sent' ? (
+              {!isDispatched(activeIntern!.status) ? (
                 <div className="pt-3 border-t border-[#E2E8F0]">
                   <button
                     type="button"
@@ -579,7 +590,11 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
               ) : (
                 <div className="pt-3 border-t border-[#E2E8F0] text-[13px] font-medium text-[#15803D] flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4" />
-                  Marked as sent
+                  {activeIntern!.status === 'accepted'
+                    ? 'Offer accepted by learner'
+                    : activeIntern!.status === 'acknowledged'
+                    ? 'Terms acknowledged by learner'
+                    : 'Marked as sent'}
                 </div>
               )}
             </div>
@@ -614,14 +629,20 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
                     </div>
                     <span
                       className={`text-[11.5px] font-medium shrink-0 ${
-                        item.status === 'sent'
+                        item.status === 'accepted' || item.status === 'sent'
                           ? 'text-[#15803D]'
+                          : item.status === 'acknowledged'
+                          ? 'text-[#0369A1]'
                           : item.status === 'downloaded'
                           ? 'text-[#1E3A8A]'
                           : 'text-[#B45309]'
                       }`}
                     >
-                      {item.status === 'sent'
+                      {item.status === 'accepted'
+                        ? 'Accepted'
+                        : item.status === 'acknowledged'
+                        ? 'Ack.'
+                        : item.status === 'sent'
                         ? 'Sent'
                         : item.status === 'downloaded'
                         ? 'PDF'

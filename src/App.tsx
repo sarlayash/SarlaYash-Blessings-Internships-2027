@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   AlertTriangle,
+  Bell,
   Check,
   CloudUpload,
   Copy,
@@ -22,6 +23,8 @@ import { DispatchView } from './components/DispatchView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { InternDetailDrawer } from './components/InternDetailDrawer';
 import { InternsView } from './components/InternsView';
+import { LearnerPortalView } from './components/LearnerPortalView';
+import { NotificationsView } from './components/NotificationsView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { VerifyView } from './components/VerifyView';
@@ -36,19 +39,26 @@ import {
   ADMIN_EMAIL,
   auth,
   getFriendlyFirebaseError,
-  isAuthorizedAdmin,
+  getUserRole,
   isPermissionOrOfflineError,
   RECOMMENDED_FIRESTORE_RULES,
   signInWithGoogle,
   signOutAdmin,
 } from './lib/firebase';
 import {
+  appendLocalNotification,
   loadLocalActivity,
   loadLocalInterns,
+  loadLocalNotificationsForEmail,
+  loadLocalSharedOffers,
   loadLocalTemplate,
+  markAllLocalNotificationsRead,
+  markLocalNotificationRead,
+  removeLocalSharedOffer,
   saveLocalActivity,
   saveLocalInterns,
   saveLocalTemplate,
+  upsertLocalSharedOffer,
 } from './lib/localCache';
 import {
   downloadBulkOfferZip,
@@ -57,24 +67,55 @@ import {
 } from './lib/pdfGenerator';
 import {
   addInternsBatch,
+  createNotification,
   deleteInternsBatch,
+  deleteSharedOffer,
   loadOrCreateTemplate,
   logActivity,
+  markAllNotificationsReadCloud,
   markInternsSent,
+  markNotificationRead,
+  publishSharedOffer,
   recordPdfDownload,
   saveTemplate,
   subscribeActivity,
+  subscribeAllSharedOffersForAdmin,
   subscribeInterns,
+  subscribeNotificationsForEmail,
+  subscribeSharedOfferForLearner,
   syncLocalInternsToCloud,
+  syncSharedOffersBatch,
   updateIntern,
+  updateSharedOfferByLearner,
 } from './lib/storage';
 import {
   ActivityAction,
   ActivityEntry,
+  AppNotification,
   AppView,
   InternRecord,
+  InternStatus,
+  NotificationType,
   OfferTemplate,
+  SharedOfferRecord,
+  UserRole,
 } from './types';
+
+const STATUS_RANK: Record<InternStatus, number> = {
+  ready: 0,
+  downloaded: 1,
+  sent: 2,
+  acknowledged: 3,
+  accepted: 4,
+};
+
+function isDispatchedStatus(status: InternStatus): boolean {
+  return status === 'sent' || status === 'acknowledged' || status === 'accepted';
+}
+
+function higherStatus(a: InternStatus, b: InternStatus): InternStatus {
+  return STATUS_RANK[b] > STATUS_RANK[a] ? b : a;
+}
 
 interface ToastMessage {
   id: number;
@@ -125,6 +166,16 @@ export default function App() {
   const [deleting, setDeleting] = useState(false);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  // Shared offers & notifications state (for both Admin & Learner)
+  const [sharedOffersMap, setSharedOffersMap] = useState<Record<string, SharedOfferRecord>>({});
+  const [adminNotifications, setAdminNotifications] = useState<AppNotification[]>([]);
+  const [learnerOffer, setLearnerOffer] = useState<SharedOfferRecord | null>(null);
+  const [learnerNotifications, setLearnerNotifications] = useState<AppNotification[]>([]);
+  const [learnerLoading, setLearnerLoading] = useState(false);
+  const sessionLoggedRef = useRef<Set<string>>(new Set());
+
+  const role: UserRole | null = getUserRole(user);
 
   const pushToast = (text: string, tone: ToastMessage['tone'] = 'neutral') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -182,21 +233,82 @@ export default function App() {
     return () => window.removeEventListener('hashchange', syncHash);
   }, []);
 
+  const dispatchNotification = (
+    payload: Omit<AppNotification, 'id' | 'createdAt' | 'read' | 'recipientRole'> & {
+      recipientRole?: UserRole;
+    }
+  ) => {
+    const cleanRecipient = payload.recipientEmail.trim().toLowerCase();
+    const resolvedRole: UserRole =
+      payload.recipientRole || (cleanRecipient === ADMIN_EMAIL ? 'admin' : 'learner');
+    const fullPayload = {
+      ...payload,
+      recipientEmail: cleanRecipient,
+      recipientRole: resolvedRole,
+    };
+    const localCopy = appendLocalNotification(fullPayload);
+    if (cleanRecipient === ADMIN_EMAIL) {
+      setAdminNotifications((prev) => [localCopy, ...prev].slice(0, 200));
+    } else if (user?.email?.trim().toLowerCase() === cleanRecipient) {
+      setLearnerNotifications((prev) => [localCopy, ...prev].slice(0, 200));
+    }
+    createNotification(fullPayload).catch(() => {
+      // Already saved in local mirror for single-browser continuity
+    });
+  };
+
+  const mirrorOfferForLearner = (
+    adminUid: string,
+    intern: InternRecord,
+    tpl: OfferTemplate,
+    notif?: { type: NotificationType; title: string; message: string }
+  ) => {
+    const emailLower = intern.email.trim().toLowerCase();
+    const existingShared = sharedOffersMap[emailLower];
+    const sharedRecord: SharedOfferRecord = {
+      ...existingShared,
+      ...intern,
+      email: emailLower,
+      status: existingShared ? higherStatus(intern.status, existingShared.status) : intern.status,
+      downloadCount: Math.max(intern.downloadCount || 0, existingShared?.downloadCount || 0),
+      adminUid,
+      templateSnapshot: tpl,
+      updatedAt: Date.now(),
+    };
+    upsertLocalSharedOffer(sharedRecord);
+    setSharedOffersMap((prev) => ({ ...prev, [emailLower]: sharedRecord }));
+    publishSharedOffer(adminUid, sharedRecord, tpl).catch(() => {
+      // Saved locally until rules are published
+    });
+    if (notif && user?.email) {
+      dispatchNotification({
+        recipientEmail: emailLower,
+        actorEmail: user.email,
+        actorName: user.displayName || 'SarlaYash Admin',
+        type: notif.type,
+        title: notif.title,
+        message: notif.message,
+        offerRef: intern.offerRef,
+      });
+    }
+  };
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
-      if (nextUser && !isAuthorizedAdmin(nextUser)) {
-        const attempted = nextUser.email || 'this account';
+      if (nextUser && (!nextUser.email || nextUser.emailVerified === false)) {
         await signOutAdmin().catch(() => {});
         setUser(null);
         setInterns([]);
         setActivity([]);
+        setAdminNotifications([]);
+        setLearnerOffer(null);
+        setLearnerNotifications([]);
+        setSharedOffersMap({});
         setActiveInternId(null);
         setDbError(null);
         setUsingLocalMode(false);
         setDataLoading(false);
-        setAuthError(
-          `Access denied for ${attempted}. Admin access is locked exclusively to ${ADMIN_EMAIL}.`
-        );
+        setAuthError('Please sign in with a verified Google email address.');
         setAuthReady(true);
         return;
       }
@@ -209,27 +321,35 @@ export default function App() {
       if (!nextUser) {
         setInterns([]);
         setActivity([]);
+        setAdminNotifications([]);
+        setLearnerOffer(null);
+        setLearnerNotifications([]);
+        setSharedOffersMap({});
         setActiveInternId(null);
         setDbError(null);
         setUsingLocalMode(false);
         setDataLoading(false);
+        sessionLoggedRef.current.clear();
       }
     });
     return unsubscribe;
   }, []);
 
+  // Admin data & real-time subscriptions
   useEffect(() => {
-    if (!authReady || !user) return;
+    if (!authReady || !user || role !== 'admin') return;
     let active = true;
     setDataLoading(true);
     setDbError(null);
     setUsingLocalMode(false);
 
-    // Hydrate cached data immediately if present while connecting to Firestore
+    // Hydrate cached data immediately while connecting to Firestore
     const cachedT = loadLocalTemplate(user.uid);
     const cachedI = loadLocalInterns(user.uid);
     if (cachedT) setTemplate(cachedT);
     if (cachedI.length > 0) setInterns(cachedI);
+    setSharedOffersMap(loadLocalSharedOffers());
+    setAdminNotifications(loadLocalNotificationsForEmail(ADMIN_EMAIL));
 
     loadOrCreateTemplate(user.uid, user.displayName, user.email)
       .then((loaded) => {
@@ -286,12 +406,163 @@ export default function App() {
       }
     );
 
+    const unsubSharedOffers = subscribeAllSharedOffersForAdmin(
+      (offers) => {
+        if (!active) return;
+        const map: Record<string, SharedOfferRecord> = { ...loadLocalSharedOffers() };
+        offers.forEach((o) => {
+          const k = o.email.trim().toLowerCase();
+          const prev = map[k];
+          if (!prev || (o.updatedAt || 0) >= (prev.updatedAt || 0)) {
+            map[k] = o;
+            upsertLocalSharedOffer(o);
+          }
+        });
+        setSharedOffersMap(map);
+      },
+      () => {
+        // Keep local mirror silently if rules aren't published yet
+      }
+    );
+
+    const unsubNotifs = subscribeNotificationsForEmail(
+      ADMIN_EMAIL,
+      (cloudNotifs) => {
+        if (!active) return;
+        const cloudIds = new Set(cloudNotifs.map((n) => n.id));
+        const localOnly = loadLocalNotificationsForEmail(ADMIN_EMAIL).filter(
+          (n) => n.id.startsWith('local_') && !cloudIds.has(n.id)
+        );
+        const merged = [...cloudNotifs, ...localOnly].sort(
+          (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
+        );
+        setAdminNotifications(merged);
+      },
+      () => {
+        if (!active) return;
+        setAdminNotifications(loadLocalNotificationsForEmail(ADMIN_EMAIL));
+      }
+    );
+
     return () => {
       active = false;
       unsubInterns();
       unsubActivity();
+      unsubSharedOffers();
+      unsubNotifs();
     };
-  }, [authReady, user?.uid, retryNonce]);
+  }, [authReady, user?.uid, role, retryNonce]);
+
+  // Learner data & real-time subscriptions (restricted strictly to their own email)
+  useEffect(() => {
+    if (!authReady || !user || role !== 'learner' || !user.email) return;
+    let active = true;
+    const emailLower = user.email.trim().toLowerCase();
+    setLearnerLoading(true);
+
+    // Hydrate local mirror immediately
+    const localMap = loadLocalSharedOffers();
+    const initialLocalOffer = localMap[emailLower] || null;
+    if (initialLocalOffer) setLearnerOffer(initialLocalOffer);
+    setLearnerNotifications(loadLocalNotificationsForEmail(emailLower));
+
+    const recordLearnerSessionEvent = (foundOffer: SharedOfferRecord | null) => {
+      const sessionKey = `signin_${emailLower}_${foundOffer ? foundOffer.offerRef : 'none'}`;
+      if (sessionLoggedRef.current.has(sessionKey)) return;
+      sessionLoggedRef.current.add(sessionKey);
+
+      const now = Date.now();
+      if (foundOffer) {
+        const nextViews = (foundOffer.learnerViewCount || 0) + 1;
+        const updatedOffer: SharedOfferRecord = {
+          ...foundOffer,
+          learnerLastSeenAt: now,
+          learnerViewCount: nextViews,
+          updatedAt: now,
+        };
+        setLearnerOffer(updatedOffer);
+        upsertLocalSharedOffer(updatedOffer);
+        updateSharedOfferByLearner(emailLower, {
+          learnerLastSeenAt: now,
+          learnerViewCount: nextViews,
+        }).catch(() => {});
+        dispatchNotification({
+          recipientEmail: ADMIN_EMAIL,
+          actorEmail: emailLower,
+          actorName: user.displayName || foundOffer.name,
+          type: 'offer_viewed',
+          title: `${foundOffer.name} viewed their offer letter`,
+          message: `Signed in via Google (${emailLower}) and opened ${foundOffer.offerRef} (view #${nextViews}).`,
+          offerRef: foundOffer.offerRef,
+        });
+      } else {
+        const signInKey = `signin_only_${emailLower}`;
+        if (!sessionLoggedRef.current.has(signInKey)) {
+          sessionLoggedRef.current.add(signInKey);
+          dispatchNotification({
+            recipientEmail: ADMIN_EMAIL,
+            actorEmail: emailLower,
+            actorName: user.displayName || emailLower,
+            type: 'learner_signin',
+            title: `New learner signed in`,
+            message: `${user.displayName || 'A learner'} (${emailLower}) signed in to OfferDesk, but no offer letter is assigned to this email yet.`,
+          });
+        }
+      }
+    };
+
+    let firstSnapshotHandled = false;
+    const unsubOffer = subscribeSharedOfferForLearner(
+      emailLower,
+      (cloudOffer) => {
+        if (!active) return;
+        const fallbackLocal = loadLocalSharedOffers()[emailLower] || null;
+        const effective = cloudOffer || fallbackLocal;
+        setLearnerOffer(effective);
+        if (cloudOffer) upsertLocalSharedOffer(cloudOffer);
+        setLearnerLoading(false);
+        if (!firstSnapshotHandled) {
+          firstSnapshotHandled = true;
+          recordLearnerSessionEvent(effective);
+        }
+      },
+      () => {
+        if (!active) return;
+        const fallbackLocal = loadLocalSharedOffers()[emailLower] || null;
+        setLearnerOffer(fallbackLocal);
+        setLearnerLoading(false);
+        if (!firstSnapshotHandled) {
+          firstSnapshotHandled = true;
+          recordLearnerSessionEvent(fallbackLocal);
+        }
+      }
+    );
+
+    const unsubNotifs = subscribeNotificationsForEmail(
+      emailLower,
+      (cloudNotifs) => {
+        if (!active) return;
+        const cloudIds = new Set(cloudNotifs.map((n) => n.id));
+        const localOnly = loadLocalNotificationsForEmail(emailLower).filter(
+          (n) => n.id.startsWith('local_') && !cloudIds.has(n.id)
+        );
+        const merged = [...cloudNotifs, ...localOnly].sort(
+          (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
+        );
+        setLearnerNotifications(merged);
+      },
+      () => {
+        if (!active) return;
+        setLearnerNotifications(loadLocalNotificationsForEmail(emailLower));
+      }
+    );
+
+    return () => {
+      active = false;
+      unsubOffer();
+      unsubNotifs();
+    };
+  }, [authReady, user?.uid, user?.email, role]);
 
   const handleCopyRules = async () => {
     try {
@@ -311,6 +582,15 @@ export default function App() {
     setSyncingLocal(true);
     try {
       const synced = await syncLocalInternsToCloud(user.uid, localOnly, template);
+      // Mirror synced records to shared offers/{emailLower} collection so learners can access them
+      synced.forEach((record) => {
+        upsertLocalSharedOffer({
+          ...record,
+          adminUid: user.uid,
+          templateSnapshot: template,
+        });
+      });
+      syncSharedOffersBatch(user.uid, synced, template).catch(() => {});
       // Clear local_* copies immediately; Firestore snapshot will also arrive with cloud docs
       const remaining = loadLocalInterns(user.uid).filter((r) => !r.id.startsWith('local_'));
       saveLocalInterns(user.uid, [...synced, ...remaining]);
@@ -396,17 +676,32 @@ export default function App() {
     if (!user) return;
     if (usingLocalMode) {
       const created = addLocally(user.uid, [{ name, email }]);
+      mirrorOfferForLearner(user.uid, created[0], template, {
+        type: 'offer_issued',
+        title: `Your offer letter (${created[0].offerRef}) is ready`,
+        message: `You can preview, download the QR-verified PDF, acknowledge terms, and accept your offer inside OfferDesk.`,
+      });
       pushToast(`Added ${created[0].name} (${created[0].offerRef}) — saved in browser`, 'success');
       return;
     }
     try {
       const created = await addInternsBatch(user.uid, [{ name, email }], template);
       setTemplate((prev) => ({ ...prev, nextSequence: prev.nextSequence + created.length }));
+      mirrorOfferForLearner(user.uid, created[0], template, {
+        type: 'offer_issued',
+        title: `Your offer letter (${created[0].offerRef}) is ready`,
+        message: `You can preview, download the QR-verified PDF, acknowledge terms, and accept your offer inside OfferDesk.`,
+      });
       pushToast(`Added ${created[0].name} (${created[0].offerRef})`, 'success');
     } catch (err) {
       if (isPermissionOrOfflineError(err)) {
         activateLocalFallback(user.uid, err, user.displayName, user.email);
         const created = addLocally(user.uid, [{ name, email }]);
+        mirrorOfferForLearner(user.uid, created[0], template, {
+          type: 'offer_issued',
+          title: `Your offer letter (${created[0].offerRef}) is ready`,
+          message: `You can preview, download the QR-verified PDF, acknowledge terms, and accept your offer inside OfferDesk.`,
+        });
         pushToast(`Added ${created[0].name} (saved in browser until rules are published)`, 'success');
       } else {
         const msg = getFriendlyFirebaseError(err);
@@ -420,17 +715,48 @@ export default function App() {
     if (!user) return;
     if (usingLocalMode) {
       const created = addLocally(user.uid, entries);
+      created.forEach((record) =>
+        mirrorOfferForLearner(user.uid, record, template, {
+          type: 'offer_issued',
+          title: `Your offer letter (${record.offerRef}) is ready`,
+          message: `Sign in with Google to view, download the QR-verified PDF, acknowledge terms, and accept your offer.`,
+        })
+      );
       pushToast(`Imported ${created.length} interns (saved in browser)`, 'success');
       return;
     }
     try {
       const created = await addInternsBatch(user.uid, entries, template);
       setTemplate((prev) => ({ ...prev, nextSequence: prev.nextSequence + created.length }));
+      created.forEach((record) => {
+        upsertLocalSharedOffer({
+          ...record,
+          adminUid: user.uid,
+          templateSnapshot: template,
+        });
+        dispatchNotification({
+          recipientEmail: record.email,
+          actorEmail: user.email || ADMIN_EMAIL,
+          actorName: user.displayName || 'SarlaYash Admin',
+          type: 'offer_issued',
+          title: `Your offer letter (${record.offerRef}) is ready`,
+          message: `Sign in with Google to view, download the QR-verified PDF, acknowledge terms, and accept your offer.`,
+          offerRef: record.offerRef,
+        });
+      });
+      syncSharedOffersBatch(user.uid, created, template).catch(() => {});
       pushToast(`Imported ${created.length} interns`, 'success');
     } catch (err) {
       if (isPermissionOrOfflineError(err)) {
         activateLocalFallback(user.uid, err, user.displayName, user.email);
         const created = addLocally(user.uid, entries);
+        created.forEach((record) =>
+          mirrorOfferForLearner(user.uid, record, template, {
+            type: 'offer_issued',
+            title: `Your offer letter (${record.offerRef}) is ready`,
+            message: `Sign in with Google to view, download the QR-verified PDF, acknowledge terms, and accept your offer.`,
+          })
+        );
         pushToast(`Imported ${created.length} interns (saved in browser)`, 'success');
       } else {
         const msg = getFriendlyFirebaseError(err);
@@ -445,6 +771,23 @@ export default function App() {
     const stamped = { ...nextTemplate, updatedAt: Date.now() };
     saveLocalTemplate(user.uid, stamped);
     setTemplate(stamped);
+
+    // Refresh shared offer snapshots so learners always see the latest letterhead & terms
+    if (interns.length > 0) {
+      interns.forEach((record) => {
+        const emailLower = record.email.trim().toLowerCase();
+        const existing = sharedOffersMap[emailLower];
+        upsertLocalSharedOffer({
+          ...existing,
+          ...record,
+          adminUid: user.uid,
+          templateSnapshot: stamped,
+          updatedAt: Date.now(),
+        });
+      });
+      syncSharedOffersBatch(user.uid, interns, stamped).catch(() => {});
+    }
+
     if (usingLocalMode) {
       appendLocalActivity(user.uid, 'template_updated', `Updated template for ${stamped.companyName}`);
       pushToast('Template saved in this browser', 'success');
@@ -481,7 +824,7 @@ export default function App() {
                   ...row,
                   downloadCount: (row.downloadCount || 0) + 1,
                   downloadedAt: now,
-                  status: row.status === 'sent' ? ('sent' as const) : ('downloaded' as const),
+                  status: isDispatchedStatus(row.status) ? row.status : ('downloaded' as const),
                   updatedAt: now,
                 }
               : row
@@ -536,10 +879,29 @@ export default function App() {
     const now = Date.now();
     setInterns((prev) => {
       const next = prev.map((row) =>
-        ids.has(row.id) ? { ...row, status: 'sent' as const, sentAt: now, updatedAt: now } : row
+        ids.has(row.id)
+          ? {
+              ...row,
+              status: higherStatus(row.status, 'sent'),
+              sentAt: now,
+              updatedAt: now,
+            }
+          : row
       );
       saveLocalInterns(uid, next);
       return next;
+    });
+    list.forEach((item) => {
+      mirrorOfferForLearner(
+        uid,
+        { ...item, status: higherStatus(item.status, 'sent'), sentAt: now, updatedAt: now },
+        template,
+        {
+          type: 'offer_sent',
+          title: `Offer letter dispatched (${item.offerRef})`,
+          message: `The administrator has marked your offer letter as sent. Review, download, acknowledge, and accept anytime here.`,
+        }
+      );
     });
     appendLocalActivity(
       uid,
@@ -560,6 +922,16 @@ export default function App() {
     }
     try {
       await markInternsSent(user.uid, [intern]);
+      mirrorOfferForLearner(
+        user.uid,
+        { ...intern, status: higherStatus(intern.status, 'sent'), sentAt: Date.now() },
+        template,
+        {
+          type: 'offer_sent',
+          title: `Offer letter dispatched (${intern.offerRef})`,
+          message: `The administrator has marked your offer letter as sent. Review, download, acknowledge, and accept anytime here.`,
+        }
+      );
       pushToast(`Marked ${intern.name} as sent`, 'success');
     } catch (err) {
       if (isPermissionOrOfflineError(err)) {
@@ -591,6 +963,18 @@ export default function App() {
     }
     try {
       await markInternsSent(user.uid, cloudList);
+      cloudList.forEach((item) => {
+        mirrorOfferForLearner(
+          user.uid,
+          { ...item, status: higherStatus(item.status, 'sent'), sentAt: Date.now() },
+          template,
+          {
+            type: 'offer_sent',
+            title: `Offer letter dispatched (${item.offerRef})`,
+            message: `The administrator has marked your offer letter as sent. Review, download, acknowledge, and accept anytime here.`,
+          }
+        );
+      });
       pushToast(
         `Marked ${list.length} offer letter${list.length === 1 ? '' : 's'} as sent`,
         'success'
@@ -612,6 +996,7 @@ export default function App() {
     updates: Partial<Omit<InternRecord, 'id'>>
   ) => {
     if (!user) return;
+    const target = interns.find((i) => i.id === internId);
     const applyLocal = () => {
       setInterns((prev) => {
         const next = prev.map((row) =>
@@ -621,17 +1006,33 @@ export default function App() {
         return next;
       });
     };
+    const notifyUpdated = () => {
+      if (!target) return;
+      const merged = { ...target, ...updates, updatedAt: Date.now() };
+      if (updates.email && updates.email.toLowerCase() !== target.email.toLowerCase()) {
+        removeLocalSharedOffer(target.email);
+        deleteSharedOffer(target.email).catch(() => {});
+      }
+      mirrorOfferForLearner(user.uid, merged, template, {
+        type: 'offer_updated',
+        title: `Your offer letter (${merged.offerRef}) was updated`,
+        message: `The administrator updated details on your offer letter. Please review and download the latest version.`,
+      });
+    };
     if (usingLocalMode || internId.startsWith('local_')) {
       applyLocal();
+      notifyUpdated();
       pushToast('Intern details updated (saved in browser)', 'success');
       return;
     }
     try {
       await updateIntern(user.uid, internId, updates);
+      notifyUpdated();
       pushToast('Intern details updated', 'success');
     } catch (err) {
       if (isPermissionOrOfflineError(err)) {
         applyLocal();
+        notifyUpdated();
         pushToast('Intern details updated (saved in browser)', 'success');
       } else {
         const msg = getFriendlyFirebaseError(err);
@@ -685,6 +1086,15 @@ export default function App() {
       if (cloudTargets.length > 0) {
         await deleteInternsBatch(user.uid, cloudTargets);
       }
+      deleteTargets.forEach((target) => {
+        removeLocalSharedOffer(target.email);
+        deleteSharedOffer(target.email).catch(() => {});
+      });
+      setSharedOffersMap((prev) => {
+        const next = { ...prev };
+        deleteTargets.forEach((t) => delete next[t.email.trim().toLowerCase()]);
+        return next;
+      });
       if (activeInternId && ids.has(activeInternId)) setActiveInternId(null);
       pushToast(
         deleteTargets.length === 1
@@ -744,15 +1154,212 @@ export default function App() {
     }
   };
 
+  // --- Learner Portal Action Handlers ---
+  const handleLearnerDownloadPdf = async (offer: SharedOfferRecord) => {
+    if (!user?.email) return;
+    const emailLower = user.email.trim().toLowerCase();
+    try {
+      const resolved = resolveOfferForIntern(offer.templateSnapshot, offer);
+      await downloadOfferPdf(resolved);
+      const now = Date.now();
+      const nextCount = (offer.downloadCount || 0) + 1;
+      const nextStatus: InternStatus = isDispatchedStatus(offer.status)
+        ? offer.status
+        : 'downloaded';
+      const updated: SharedOfferRecord = {
+        ...offer,
+        downloadCount: nextCount,
+        downloadedAt: now,
+        status: nextStatus,
+        updatedAt: now,
+      };
+      setLearnerOffer(updated);
+      upsertLocalSharedOffer(updated);
+      updateSharedOfferByLearner(emailLower, {
+        downloadCount: nextCount,
+        downloadedAt: now,
+        status: nextStatus,
+      }).catch(() => {});
+      dispatchNotification({
+        recipientEmail: ADMIN_EMAIL,
+        actorEmail: emailLower,
+        actorName: user.displayName || offer.name,
+        type: 'offer_downloaded',
+        title: `${offer.name} downloaded their offer PDF`,
+        message: `Downloaded QR-verified offer letter ${offer.offerRef} (download #${nextCount}).`,
+        offerRef: offer.offerRef,
+      });
+      dispatchNotification({
+        recipientEmail: emailLower,
+        actorEmail: emailLower,
+        actorName: user.displayName || offer.name,
+        type: 'offer_downloaded',
+        title: `PDF Downloaded (${offer.offerRef})`,
+        message: `You downloaded your QR-verified offer letter. Next step: review and complete the Acknowledge & Accept tab.`,
+        offerRef: offer.offerRef,
+      });
+      pushToast('Downloaded your QR-verified offer letter PDF', 'success');
+    } catch {
+      pushToast('Failed to generate PDF offer letter.', 'error');
+    }
+  };
+
+  const handleLearnerAcknowledge = async (offer: SharedOfferRecord, criteria: string[]) => {
+    if (!user?.email) return;
+    const emailLower = user.email.trim().toLowerCase();
+    const now = Date.now();
+    const nextStatus = higherStatus(offer.status, 'acknowledged');
+    const updated: SharedOfferRecord = {
+      ...offer,
+      acknowledgedAt: now,
+      acknowledgedCriteria: criteria,
+      status: nextStatus,
+      updatedAt: now,
+    };
+    setLearnerOffer(updated);
+    upsertLocalSharedOffer(updated);
+    await updateSharedOfferByLearner(emailLower, {
+      acknowledgedAt: now,
+      acknowledgedCriteria: criteria,
+      status: nextStatus,
+    }).catch(() => {});
+    dispatchNotification({
+      recipientEmail: ADMIN_EMAIL,
+      actorEmail: emailLower,
+      actorName: user.displayName || offer.name,
+      type: 'offer_acknowledged',
+      title: `${offer.name} acknowledged programme terms`,
+      message: `Confirmed all ${criteria.length} transparency items (₹250 deposit refund procedure, 1 hr/day & 20 working days/mo, merit stipend, proof-of-work certificate) for ${offer.offerRef}.`,
+      offerRef: offer.offerRef,
+    });
+    dispatchNotification({
+      recipientEmail: emailLower,
+      actorEmail: emailLower,
+      actorName: user.displayName || offer.name,
+      type: 'offer_acknowledged',
+      title: `Terms Acknowledged (${offer.offerRef})`,
+      message: `Your acknowledgment has been recorded and shared with the administrator.`,
+      offerRef: offer.offerRef,
+    });
+    pushToast('Terms acknowledged — admin notified', 'success');
+  };
+
+  const handleLearnerAccept = async (
+    offer: SharedOfferRecord,
+    signature: string,
+    note: string
+  ) => {
+    if (!user?.email) return;
+    const emailLower = user.email.trim().toLowerCase();
+    const now = Date.now();
+    const updated: SharedOfferRecord = {
+      ...offer,
+      acceptedAt: now,
+      acceptedSignature: signature,
+      learnerNote: note || offer.learnerNote,
+      status: 'accepted',
+      updatedAt: now,
+    };
+    setLearnerOffer(updated);
+    upsertLocalSharedOffer(updated);
+    await updateSharedOfferByLearner(emailLower, {
+      acceptedAt: now,
+      acceptedSignature: signature,
+      ...(note ? { learnerNote: note } : {}),
+      status: 'accepted',
+    }).catch(() => {});
+    dispatchNotification({
+      recipientEmail: ADMIN_EMAIL,
+      actorEmail: emailLower,
+      actorName: user.displayName || offer.name,
+      type: 'offer_accepted',
+      title: `${offer.name} ACCEPTED their offer!`,
+      message: `Signed digitally as "${signature}" for ${offer.offerRef}.${note ? ` Note: ${note}` : ''}`,
+      offerRef: offer.offerRef,
+    });
+    dispatchNotification({
+      recipientEmail: emailLower,
+      actorEmail: emailLower,
+      actorName: user.displayName || offer.name,
+      type: 'offer_accepted',
+      title: `Offer Accepted (${offer.offerRef})`,
+      message: `Thank you, ${signature}! Your acceptance has been logged and the SarlaYash administrator has been notified.`,
+      offerRef: offer.offerRef,
+    });
+    pushToast('Offer accepted — welcome to SarlaYash Blessings 2027!', 'success');
+  };
+
+  const handleLearnerQuestion = async (message: string, offer: SharedOfferRecord | null) => {
+    if (!user?.email) return;
+    const emailLower = user.email.trim().toLowerCase();
+    dispatchNotification({
+      recipientEmail: ADMIN_EMAIL,
+      actorEmail: emailLower,
+      actorName: user.displayName || offer?.name || emailLower,
+      type: 'learner_question',
+      title: `Question from ${user.displayName || offer?.name || emailLower}`,
+      message,
+      ...(offer?.offerRef ? { offerRef: offer.offerRef } : {}),
+    });
+    pushToast('Sent in-app alert to administrator', 'success');
+  };
+
+  const handleMarkNotifRead = (notifId: string, isAdminBox: boolean) => {
+    markLocalNotificationRead(notifId);
+    if (isAdminBox) {
+      setAdminNotifications((prev) =>
+        prev.map((n) => (n.id === notifId ? { ...n, read: true } : n))
+      );
+    } else {
+      setLearnerNotifications((prev) =>
+        prev.map((n) => (n.id === notifId ? { ...n, read: true } : n))
+      );
+    }
+    markNotificationRead(notifId).catch(() => {});
+  };
+
+  const handleMarkAllNotifsRead = (email: string, list: AppNotification[], isAdminBox: boolean) => {
+    markAllLocalNotificationsRead(email);
+    if (isAdminBox) {
+      setAdminNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    } else {
+      setLearnerNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    }
+    markAllNotificationsReadCloud(list).catch(() => {});
+    pushToast('All notifications marked read', 'success');
+  };
+
+  // Merge live learner portal updates (access, downloads, acknowledgments, acceptances) into Admin intern list
+  const displayedInterns = useMemo(() => {
+    return interns.map((intern) => {
+      const shared = sharedOffersMap[intern.email.trim().toLowerCase()];
+      if (!shared) return intern;
+      return {
+        ...intern,
+        status: higherStatus(intern.status, shared.status),
+        downloadCount: Math.max(intern.downloadCount || 0, shared.downloadCount || 0),
+        downloadedAt: Math.max(intern.downloadedAt || 0, shared.downloadedAt || 0) || undefined,
+        learnerLastSeenAt: shared.learnerLastSeenAt || intern.learnerLastSeenAt,
+        learnerViewCount: shared.learnerViewCount || intern.learnerViewCount,
+        acknowledgedAt: shared.acknowledgedAt || intern.acknowledgedAt,
+        acknowledgedCriteria: shared.acknowledgedCriteria || intern.acknowledgedCriteria,
+        acceptedAt: shared.acceptedAt || intern.acceptedAt,
+        acceptedSignature: shared.acceptedSignature || intern.acceptedSignature,
+        learnerNote: shared.learnerNote || intern.learnerNote,
+      };
+    });
+  }, [interns, sharedOffersMap]);
+
   const activeIntern = activeInternId
-    ? interns.find((i) => i.id === activeInternId) || null
+    ? displayedInterns.find((i) => i.id === activeInternId) || null
     : null;
 
-  const pendingCount = interns.filter((i) => i.status !== 'sent').length;
+  const pendingCount = displayedInterns.filter((i) => !isDispatchedStatus(i.status)).length;
+  const unreadAdminCount = adminNotifications.filter((n) => !n.read).length;
   const localUnsyncedCount = interns.filter((i) => i.id.startsWith('local_')).length;
 
   const navItems: Array<{ id: AppView; label: string; shortLabel: string; icon: React.ReactNode; count?: number }> = [
-    { id: 'interns', label: 'Interns', shortLabel: 'Interns', icon: <Users className="w-4 h-4" />, count: interns.length },
+    { id: 'interns', label: 'Interns', shortLabel: 'Interns', icon: <Users className="w-4 h-4" />, count: displayedInterns.length },
     { id: 'builder', label: 'Letter Builder', shortLabel: 'Letter', icon: <FileText className="w-4 h-4" /> },
     {
       id: 'dispatch',
@@ -761,13 +1368,20 @@ export default function App() {
       icon: <Send className="w-4 h-4" />,
       count: pendingCount > 0 ? pendingCount : undefined,
     },
-    { id: 'activity', label: 'Activity', shortLabel: 'Activity', icon: <History className="w-4 h-4" /> },
+    {
+      id: 'notifications',
+      label: 'Notifications',
+      shortLabel: 'Alerts',
+      icon: <Bell className="w-4 h-4" />,
+      count: unreadAdminCount > 0 ? unreadAdminCount : undefined,
+    },
+    { id: 'activity', label: 'Activity', shortLabel: 'Log', icon: <History className="w-4 h-4" /> },
   ];
 
   const viewTitles: Record<AppView, { title: string; subtitle: string }> = {
     interns: {
       title: 'Interns',
-      subtitle: 'Add names and emails, download SarlaYash PDFs, and track offer status.',
+      subtitle: 'Add names and emails, download SarlaYash PDFs, and track offer acceptances.',
     },
     builder: {
       title: 'Letter Builder',
@@ -775,7 +1389,11 @@ export default function App() {
     },
     dispatch: {
       title: 'Dispatch Queue',
-      subtitle: 'Step through pending interns to download PDFs and open email drafts.',
+      subtitle: 'Step through pending interns to preview, download PDFs, and launch Gmail drafts.',
+    },
+    notifications: {
+      title: 'Notifications',
+      subtitle: 'Real-time alerts whenever learners sign in, view, download, acknowledge, accept, or ask questions.',
     },
     activity: {
       title: 'Activity',
@@ -821,6 +1439,49 @@ export default function App() {
           error={authError}
         />
         <OfflineIndicator />
+      </ErrorBoundary>
+    );
+  }
+
+  // Strictly restricted Learner Portal for any verified Google account other than the fixed admin
+  if (role === 'learner') {
+    return (
+      <ErrorBoundary>
+        <LearnerPortalView
+          user={user}
+          offer={learnerOffer}
+          notifications={learnerNotifications}
+          loading={learnerLoading}
+          onSignOut={handleSignOut}
+          onDownloadPdf={handleLearnerDownloadPdf}
+          onAcknowledge={handleLearnerAcknowledge}
+          onAccept={handleLearnerAccept}
+          onSendQuestion={handleLearnerQuestion}
+          onMarkNotifRead={(id) => handleMarkNotifRead(id, false)}
+          onMarkAllNotifsRead={() =>
+            handleMarkAllNotifsRead(user.email || '', learnerNotifications, false)
+          }
+        />
+        <OfflineIndicator />
+        <div
+          className="fixed bottom-5 right-5 z-[60] flex flex-col gap-2 pointer-events-none no-print"
+          aria-live="polite"
+        >
+          {toasts.map((toast) => (
+            <div
+              key={toast.id}
+              className={`pointer-events-auto px-4 py-2.5 rounded-md shadow-lg border text-[13px] font-medium max-w-sm ${
+                toast.tone === 'success'
+                  ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                  : toast.tone === 'error'
+                  ? 'bg-[#991B1B] text-white border-[#991B1B]'
+                  : 'bg-white text-[#0F172A] border-[#CBD5E1]'
+              }`}
+            >
+              {toast.text}
+            </div>
+          ))}
+        </div>
       </ErrorBoundary>
     );
   }
@@ -1112,7 +1773,7 @@ export default function App() {
 
             {view === 'interns' && (
               <InternsView
-                interns={interns}
+                interns={displayedInterns}
                 template={template}
                 loading={dataLoading}
                 onQuickAdd={handleQuickAdd}
@@ -1148,7 +1809,7 @@ export default function App() {
 
             {view === 'dispatch' && (
               <DispatchView
-                interns={interns}
+                interns={displayedInterns}
                 template={template}
                 focusedIds={dispatchFocusIds}
                 onClearFocus={() => setDispatchFocusIds([])}
@@ -1164,6 +1825,17 @@ export default function App() {
               />
             )}
 
+            {view === 'notifications' && (
+              <NotificationsView
+                notifications={adminNotifications}
+                loading={dataLoading && adminNotifications.length === 0}
+                onMarkRead={(id) => handleMarkNotifRead(id, true)}
+                onMarkAllRead={() =>
+                  handleMarkAllNotifsRead(ADMIN_EMAIL, adminNotifications, true)
+                }
+              />
+            )}
+
             {view === 'activity' && (
               <ActivityView entries={activity} loading={dataLoading} />
             )}
@@ -1173,7 +1845,7 @@ export default function App() {
         {/* Mobile Bottom Thumb Navigation Bar */}
         <nav
           aria-label="Mobile navigation"
-          className="lg:hidden fixed inset-x-0 bottom-0 z-30 bg-white border-t border-[#E2E8F0] grid grid-cols-4 no-print"
+          className="lg:hidden fixed inset-x-0 bottom-0 z-30 bg-white border-t border-[#E2E8F0] grid grid-cols-5 no-print"
           style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
         >
           {navItems.map((item) => {
@@ -1192,11 +1864,13 @@ export default function App() {
               >
                 <span className="relative">
                   {item.icon}
-                  {item.count !== undefined && item.count > 0 && item.id === 'dispatch' && (
-                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#7F1D1D] text-white text-[9.5px] font-mono tabular-nums flex items-center justify-center">
-                      {item.count > 99 ? '99' : item.count}
-                    </span>
-                  )}
+                  {item.count !== undefined &&
+                    item.count > 0 &&
+                    (item.id === 'dispatch' || item.id === 'notifications') && (
+                      <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#7F1D1D] text-white text-[9.5px] font-mono tabular-nums flex items-center justify-center">
+                        {item.count > 99 ? '99' : item.count}
+                      </span>
+                    )}
                 </span>
                 <span>{item.shortLabel}</span>
               </button>
@@ -1207,7 +1881,7 @@ export default function App() {
         {/* Modals & Drawers */}
         <BulkAddModal
           open={bulkModalOpen}
-          existingInterns={interns}
+          existingInterns={displayedInterns}
           onClose={() => setBulkModalOpen(false)}
           onImport={handleBulkImport}
         />

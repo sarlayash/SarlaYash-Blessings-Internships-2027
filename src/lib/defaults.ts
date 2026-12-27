@@ -75,45 +75,45 @@ export function createDefaultTemplate(adminName?: string | null, adminEmail?: st
     defaultStipend: '₹2,500–₹5,000 merit-based stipend for selected top performers (not guaranteed to every participant)',
     defaultStartDate: '2027-01-05',
     defaultDeadlineDays: 7,
-    defaultWorkingHours: '1 Hour Daily',
-    defaultReportingTo: adminName || 'Kapil (Powered By Kapil)',
+    defaultWorkingHours: '1 Hour Daily · 20 Working Days / Month',
+    defaultReportingTo: adminName || 'Kapil Narula (Powered By Kapil)',
 
     letterSubjectLine: 'Offer Letter — SarlaYash Blessings Internships 2027',
     greetingLine: 'Dear {{name}},',
     openingParagraph:
-      'We are pleased to invite and offer you a place in the SarlaYash Blessings Internships 2027 program at {{company}} ({{role}}). This 100% online initiative is built around a simple belief: your potential has no barriers. It is open across ages, educational backgrounds, nationalities, regions, and professional titles.',
+      'We are pleased to invite and offer you a place in the SarlaYash Blessings Internships 2027 programme at {{company}} ({{role}}). We believe an opportunity should come with clarity, not confusion — don’t just learn, build something you can prove. This 100% online programme is open across age groups, educational backgrounds, nationalities, regions, and professional titles.',
     responsibilitiesParagraph:
-      'With a focused commitment of {{workingHours}}, you will train your body, strengthen your mind, build real projects as verifiable proof of work (including GitHub/portfolio outcomes), and demonstrate consistent execution. Don’t just look capable — build proof.',
+      'Guided by our philosophy — Discover → Learn → Build → Demonstrate → Receive Feedback → Improve — you will commit {{workingHours}} toward structured learning, progress reviews, and practical projects across available technology domains (Programming & Web Development, AI & Generative AI, Data Analytics, Java/Python/DSA, and Cybersecurity) aimed at strengthening your portfolio and GitHub profile.',
     termsBullets: [
-      'Program Track & Start Date: Begins on {{startDate}} for your selected track ({{duration}}), delivered {{workMode}} at {{workingHours}}.',
-      'Merit-Based Stipend: ₹2,500–₹5,000 merit-based stipend is awarded strictly to selected top performers based on evaluation and is not guaranteed to every participant.',
-      'Commitment Deposit: A ₹250 weekly commitment deposit applies and is refundable after successful completion of the first 30 days, subject to communicated criteria. This is not a job-placement fee.',
-      'Open Participation & Conduct: Participants are expected to maintain integrity, respectful collaboration, and original project submissions throughout the program.',
-      'Proof of Work & Recognition: Successful completion of program milestones earns official recognition from {{company}} based on demonstrated effort and delivered projects.',
+      'Programme Schedule: Begins on {{startDate}} for your selected track ({{duration}}), delivered {{workMode}} at {{workingHours}}.',
+      'Merit-Based Stipend: ₹2,500–₹5,000 merit-based stipend is available to selected top performers based on evaluation and is not guaranteed to every participant.',
+      'Commitment Deposit & Refund: A ₹250 weekly commitment deposit applies to encourage accountability (not a job-placement fee). It is refundable after successful completion of the first 30 days, subject to communicated criteria; participants receive the written refund procedure before making any payment.',
+      'Mentorship & Reviews: Structured guidance, feedback, and progress reviews help learners ask questions, understand mistakes, and continuously improve.',
+      'Certificate & Recognition: Completion recognition is linked to genuine participation, defined milestones, and demonstrated project work — not merely registration or attendance. Applicable issuance conditions will be communicated during onboarding.',
     ],
     closingParagraph:
-      'To confirm your acceptance for the cohort starting {{startDate}}, please reply to {{company}} at namaste@sarlayash.com by {{deadline}}. We look forward to building alongside you.',
+      'To confirm your acceptance for the cohort starting {{startDate}}, please sign in to the OfferDesk Learner Portal with your Google account to review, acknowledge, and accept this offer (or reply to namaste@sarlayash.com) by {{deadline}}. We look forward to building alongside you.',
     signatoryName: adminName || 'Kapil Narula',
     signatoryTitle: 'Powered By Kapil · Authorized Signatory',
 
     emailSubjectTemplate: 'Offer Letter — SarlaYash Blessings Internships 2027 ({{offerRef}})',
     emailBodyTemplate: `Dear {{name}},
 
-Congratulations! We are delighted to welcome you to the SarlaYash Blessings Internships 2027 program with {{company}}.
+Congratulations! You have been selected for SarlaYash Blessings Internships 2027 with {{company}}.
 
-Please find your official offer letter attached as a PDF (Reference: {{offerRef}}).
+Please find your official QR-verified offer letter attached as a PDF (Reference: {{offerRef}}).
 
-Program Highlights:
-- Program: {{role}}
-- Start Date: {{startDate}}
+You can also sign in with your Google account at https://sarlayash.github.io/SarlaYash-Blessings-Internships-2027/ to view, download, acknowledge the terms, and formally accept your offer letter inside the portal.
+
+Programme Summary:
+- Starting: {{startDate}}
 - Duration: {{duration}}
-- Schedule: {{workingHours}} ({{workMode}})
+- Commitment: {{workingHours}} ({{workMode}})
 - Merit Stipend: ₹2,500–₹5,000 for selected top performers (not guaranteed to every participant)
-- Commitment Deposit: ₹250 weekly, refundable after successful completion of the first 30 days, subject to communicated criteria (not a job-placement fee)
+- Commitment Deposit: ₹250 weekly, refundable after successful completion of the first 30 days, subject to written criteria shared before payment (not a job-placement fee)
+- Approach: Discover → Learn → Build → Demonstrate → Receive Feedback → Improve
 
-Your potential has no barriers — train your body, strengthen your mind, build real projects, and prove what you can do.
-
-Please review the attached offer letter and reply to this email (namaste@sarlayash.com) to confirm your acceptance by {{deadline}}.
+Please review, acknowledge, and accept by {{deadline}}. For any questions, reply to namaste@sarlayash.com.
 
 Warm regards,
 {{signatoryName}}
@@ -122,6 +122,72 @@ Warm regards,
 Legacy of Values. Future of Learning.`,
     updatedAt: Date.now(),
   };
+}
+
+export const ADMIN_NOTIFICATION_EMAILS = [
+  'kapilnarula27july@gmail.com',
+  'namaste@sarlayash.com',
+] as const;
+
+export const TECHNICAL_DOMAINS = [
+  'Programming & Web Development',
+  'Artificial Intelligence & Generative AI',
+  'Data Analytics',
+  'Java, Python & DSA',
+  'Cybersecurity & Other Tech Domains',
+] as const;
+
+export const PROGRAM_FAQS: Array<{ question: string; answer: string }> = [
+  {
+    question: 'Is there a commitment deposit?',
+    answer:
+      'Yes. The programme has a ₹250 weekly commitment deposit intended to encourage accountability and consistent participation. It is not a job-placement fee.',
+  },
+  {
+    question: 'Is the deposit refundable?',
+    answer:
+      'Yes. It is refundable after successful completion of the first 30 days, subject to the participation and completion criteria communicated before onboarding. Refund eligibility is verified against those criteria, and participants receive the applicable refund procedure in writing before making any payment.',
+  },
+  {
+    question: 'Will I work on actual technical projects?',
+    answer:
+      'The programme focuses on practical work and demonstrable outcomes across Programming & Web Development, AI & Generative AI, Data Analytics, Java/Python/DSA, and Cybersecurity — depending on the selected domain, role, and available project scope. The goal is portfolio and GitHub proof of work, not simply attendance.',
+  },
+  {
+    question: 'Will there be mentorship?',
+    answer:
+      'Guidance, structured learning, feedback, and progress reviews are core parts of our approach so learners can ask questions, understand mistakes, and improve through consistent feedback.',
+  },
+  {
+    question: 'Will I receive a certificate?',
+    answer:
+      'Completion recognition is linked to successful participation, defined milestones, and demonstrated work — not merely registration or attendance. Applicable eligibility and issuance conditions are communicated to participants.',
+  },
+];
+
+export const ACKNOWLEDGMENT_CRITERIA = [
+  'I understand the ₹250 weekly commitment deposit encourages accountability (not a job-placement fee) and is refundable after completing the first 30 days per written criteria shared before payment.',
+  'I understand the ₹2,500–₹5,000 merit-based stipend is awarded strictly to selected top performers and is not guaranteed to every participant.',
+  'I commit to the programme schedule (1 hour daily, 20 working days per month, 100% online) and milestone-based project work for my chosen track.',
+  'I understand completion recognition and certificates depend on genuine participation, defined milestones, and demonstrated original work.',
+] as const;
+
+export function buildAdminNotifyMailtoHref(subject: string, body: string): string {
+  const params = new URLSearchParams();
+  params.set('subject', subject);
+  params.set('body', body);
+  return `mailto:${ADMIN_NOTIFICATION_EMAILS.join(',')}?${params.toString().replace(/\+/g, '%20')}`;
+}
+
+export function buildAdminNotifyGmailHref(subject: string, body: string): string {
+  const params = new URLSearchParams();
+  params.set('authuser', 'kapilnarula27july@gmail.com');
+  params.set('view', 'cm');
+  params.set('fs', '1');
+  params.set('to', ADMIN_NOTIFICATION_EMAILS.join(','));
+  params.set('su', subject);
+  params.set('body', body);
+  return `https://mail.google.com/mail/?${params.toString()}`;
 }
 
 export function formatOfferRef(prefix: string, sequence: number): string {
