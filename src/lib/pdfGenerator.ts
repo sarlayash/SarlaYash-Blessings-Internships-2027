@@ -3,7 +3,11 @@ import JSZip from 'jszip';
 import { ResolvedOffer } from '../types';
 import { triggerFileDownload } from './defaults';
 
-export const OFFICIAL_BANNER_URL = '/assets/aistudio/banner_offer_85a909aa.jpg';
+const resolvedBase =
+  typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
+    ? import.meta.env.BASE_URL
+    : '/';
+export const OFFICIAL_BANNER_URL = `${resolvedBase}assets/aistudio/banner_offer_85a909aa.jpg`;
 // Native banner dimensions: 1247 x 333 (aspect ratio 3.7447:1)
 const BANNER_ASPECT_RATIO = 1247 / 333;
 
