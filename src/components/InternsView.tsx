@@ -1,0 +1,553 @@
+import React, { useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Download,
+  Eye,
+  FileArchive,
+  Mail,
+  Plus,
+  Search,
+  Send,
+  Trash2,
+  Upload,
+  FileSpreadsheet,
+} from 'lucide-react';
+import {
+  buildMailtoHref,
+  EMAIL_REGEX,
+  exportInternsCsv,
+  formatShortDateTime,
+  resolveOfferForIntern,
+  triggerFileDownload,
+} from '../lib/defaults';
+import { InternRecord, InternStatus, OfferTemplate } from '../types';
+
+interface InternsViewProps {
+  interns: InternRecord[];
+  template: OfferTemplate;
+  loading: boolean;
+  onQuickAdd: (name: string, email: string) => Promise<void>;
+  onOpenBulkModal: () => void;
+  onSelectIntern: (intern: InternRecord) => void;
+  onDownloadPdf: (intern: InternRecord) => Promise<void>;
+  onDownloadZip: (interns: InternRecord[]) => Promise<void>;
+  onMarkSentBatch: (interns: InternRecord[]) => Promise<void>;
+  onDeleteBatch: (interns: InternRecord[]) => void;
+  onStartDispatch: () => void;
+  onEmailOpened: (intern: InternRecord) => void;
+}
+
+type StatusFilter = 'all' | InternStatus;
+
+export const InternsView: React.FC<InternsViewProps> = ({
+  interns,
+  template,
+  loading,
+  onQuickAdd,
+  onOpenBulkModal,
+  onSelectIntern,
+  onDownloadPdf,
+  onDownloadZip,
+  onMarkSentBatch,
+  onDeleteBatch,
+  onStartDispatch,
+  onEmailOpened,
+}) => {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<StatusFilter>('all');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [zipping, setZipping] = useState(false);
+
+  const counts = useMemo(() => {
+    const ready = interns.filter((i) => i.status === 'ready').length;
+    const downloaded = interns.filter((i) => i.status === 'downloaded').length;
+    const sent = interns.filter((i) => i.status === 'sent').length;
+    return { total: interns.length, ready, downloaded, sent };
+  }, [interns]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return interns.filter((intern) => {
+      if (filter !== 'all' && intern.status !== filter) return false;
+      if (!q) return true;
+      return (
+        intern.name.toLowerCase().includes(q) ||
+        intern.email.toLowerCase().includes(q) ||
+        intern.offerRef.toLowerCase().includes(q)
+      );
+    });
+  }, [interns, search, filter]);
+
+  const selectedInterns = useMemo(
+    () => interns.filter((i) => selectedIds.has(i.id)),
+    [interns, selectedIds]
+  );
+
+  const allVisibleSelected =
+    filtered.length > 0 && filtered.every((item) => selectedIds.has(item.id));
+
+  const toggleAllVisible = () => {
+    if (allVisibleSelected) {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        filtered.forEach((item) => next.delete(item.id));
+        return next;
+      });
+    } else {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        filtered.forEach((item) => next.add(item.id));
+        return next;
+      });
+    }
+  };
+
+  const toggleOne = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleQuickAddSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = name.trim();
+    const cleanEmail = email.trim().toLowerCase();
+
+    if (!cleanName) {
+      setFormError('Enter the intern’s full name.');
+      return;
+    }
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      setFormError('Enter a valid email address.');
+      return;
+    }
+    if (interns.some((i) => i.email.toLowerCase() === cleanEmail)) {
+      setFormError('An intern with this email address is already in your list.');
+      return;
+    }
+
+    setFormError(null);
+    setAdding(true);
+    try {
+      await onQuickAdd(cleanName, cleanEmail);
+      setName('');
+      setEmail('');
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const handleDownloadZipClick = async (list: InternRecord[]) => {
+    if (list.length === 0) return;
+    setZipping(true);
+    try {
+      await onDownloadZip(list);
+    } finally {
+      setZipping(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    const csv = exportInternsCsv(filtered.length > 0 ? filtered : interns, template);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    triggerFileDownload(blob, 'internship_offers.csv');
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* KPI Summary Strip — flat single surface with hairline dividers */}
+      <section className="bg-white border border-[#E2E8F0] rounded-lg grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#E2E8F0]">
+        <div className="px-5 py-4">
+          <div className="text-[12.5px] text-[#64748B]">Total interns</div>
+          <div className="text-[26px] font-bold text-[#0F172A] tabular-nums mt-0.5 leading-tight font-display">
+            {counts.total}
+          </div>
+        </div>
+        <div className="px-5 py-4">
+          <div className="text-[12.5px] text-[#64748B]">Ready to send</div>
+          <div className="text-[26px] font-bold text-[#B45309] tabular-nums mt-0.5 leading-tight font-display">
+            {counts.ready}
+          </div>
+        </div>
+        <div className="px-5 py-4">
+          <div className="text-[12.5px] text-[#64748B]">PDF downloaded</div>
+          <div className="text-[26px] font-bold text-[#1E3A8A] tabular-nums mt-0.5 leading-tight font-display">
+            {counts.downloaded}
+          </div>
+        </div>
+        <div className="px-5 py-4">
+          <div className="text-[12.5px] text-[#64748B]">Offers sent</div>
+          <div className="text-[26px] font-bold text-[#15803D] tabular-nums mt-0.5 leading-tight font-display">
+            {counts.sent}
+          </div>
+        </div>
+      </section>
+
+      {/* Ultra-simple Quick Add Bar (Name & Email ONLY) */}
+      <section className="bg-white border border-[#E2E8F0] rounded-lg p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3.5">
+          <div>
+            <h2 className="text-[15px] font-semibold text-[#0F172A]">
+              Add an intern
+            </h2>
+            <p className="text-[12.5px] text-[#64748B]">
+              Only name and email are required — role ({template.defaultRole}), dates, and letterhead apply automatically.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenBulkModal}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            Bulk Paste / CSV
+          </button>
+        </div>
+
+        <form onSubmit={handleQuickAddSubmit} className="grid sm:grid-cols-[1fr_1.2fr_auto] gap-3 items-start">
+          <div>
+            <label htmlFor="quick-name" className="sr-only">Full name</label>
+            <input
+              id="quick-name"
+              type="text"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                if (formError) setFormError(null);
+              }}
+              placeholder="Intern full name"
+              className="w-full h-[40px] px-3.5 text-[13.5px] bg-[#F8FAFC] border border-[#CBD5E1] rounded-md text-[#0F172A] placeholder:text-[#94A3B8] focus:bg-white focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
+            />
+          </div>
+          <div>
+            <label htmlFor="quick-email" className="sr-only">Email address</label>
+            <input
+              id="quick-email"
+              type="email"
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (formError) setFormError(null);
+              }}
+              placeholder="intern@example.com"
+              className="w-full h-[40px] px-3.5 text-[13.5px] bg-[#F8FAFC] border border-[#CBD5E1] rounded-md text-[#0F172A] placeholder:text-[#94A3B8] focus:bg-white focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={adding}
+            className="h-[40px] px-5 inline-flex items-center justify-center gap-1.5 text-[13.5px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+          >
+            <Plus className="w-4 h-4" />
+            {adding ? 'Adding…' : 'Add Intern'}
+          </button>
+        </form>
+
+        {formError && (
+          <p className="mt-2.5 text-[12.5px] text-[#B91C1C]" role="alert">
+            {formError}
+          </p>
+        )}
+      </section>
+
+      {/* Toolbar + Data Table */}
+      <section className="bg-white border border-[#E2E8F0] rounded-lg overflow-hidden">
+        {/* Filter & Search bar */}
+        <div className="px-5 py-3.5 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-1 p-1 bg-[#F1F5F9] rounded-md">
+              {(
+                [
+                  ['all', `All (${counts.total})`],
+                  ['ready', `Ready (${counts.ready})`],
+                  ['downloaded', `Downloaded (${counts.downloaded})`],
+                  ['sent', `Sent (${counts.sent})`],
+                ] as Array<[StatusFilter, string]>
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setFilter(key)}
+                  className={`px-3 py-1.5 text-[12px] font-medium rounded transition-colors tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                    filter === key
+                      ? 'bg-white text-[#0F172A] shadow-sm'
+                      : 'text-[#475569] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search name, email, ref…"
+                className="h-[34px] pl-8 pr-3 w-[220px] text-[12.5px] bg-[#F8FAFC] border border-[#CBD5E1] rounded-md text-[#0F172A] placeholder:text-[#94A3B8] focus:bg-white focus:border-[#1E3A8A] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {interns.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  Export CSV
+                </button>
+                <button
+                  type="button"
+                  disabled={zipping}
+                  onClick={() =>
+                    handleDownloadZipClick(
+                      selectedInterns.length > 0 ? selectedInterns : filtered
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12.5px] font-medium text-[#0F172A] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                >
+                  <FileArchive className="w-3.5 h-3.5" />
+                  {zipping
+                    ? 'Preparing ZIP…'
+                    : selectedInterns.length > 0
+                    ? `Download ZIP (${selectedInterns.length})`
+                    : 'Download All ZIP'}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Contextual bulk action bar when rows are selected */}
+        {selectedInterns.length > 0 && (
+          <div className="px-5 py-2.5 bg-[#EFF6FF] border-b border-[#BFDBFE] flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
+            <span className="font-medium text-[#1E3A8A] tabular-nums">
+              {selectedInterns.length} selected
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  await onMarkSentBatch(selectedInterns);
+                  setSelectedIds(new Set());
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-[#15803D] bg-white border border-[#BBF7D0] rounded hover:bg-[#F0FDF4] cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Mark Sent
+              </button>
+              <button
+                type="button"
+                onClick={() => onDeleteBatch(selectedInterns)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-[#B91C1C] bg-white border border-[#FECACA] rounded hover:bg-[#FEF2F2] cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set())}
+                className="px-2.5 py-1.5 text-[#475569] hover:text-[#0F172A] cursor-pointer"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Loading skeleton */}
+        {loading ? (
+          <div className="p-5 space-y-3">
+            {[1, 2, 3, 4].map((row) => (
+              <div key={row} className="h-11 bg-[#F1F5F9] rounded animate-pulse" />
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="px-6 py-16 text-center">
+            <h3 className="text-[15.5px] font-semibold text-[#0F172A]">
+              {interns.length === 0
+                ? 'No interns added yet'
+                : 'No interns match your filter'}
+            </h3>
+            <p className="text-[13.5px] text-[#64748B] mt-1.5 max-w-md mx-auto">
+              {interns.length === 0
+                ? 'Add your first intern using their name and email above, or paste a whole batch from a spreadsheet.'
+                : 'Try clearing your search or switching to the All tab to view every record.'}
+            </p>
+            {interns.length === 0 && (
+              <button
+                type="button"
+                onClick={onOpenBulkModal}
+                className="mt-5 inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] transition-colors cursor-pointer"
+              >
+                <Upload className="w-4 h-4" />
+                Paste a List of Interns
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[12px] font-medium text-[#64748B]">
+                  <th className="py-2.5 pl-5 pr-2 w-10">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      onChange={toggleAllVisible}
+                      aria-label="Select all visible interns"
+                      className="rounded border-[#CBD5E1] accent-[#0F172A] cursor-pointer"
+                    />
+                  </th>
+                  <th className="py-2.5 px-3">Intern</th>
+                  <th className="py-2.5 px-3">Reference</th>
+                  <th className="py-2.5 px-3">Role</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 text-right">Updated</th>
+                  <th className="py-2.5 pl-3 pr-5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F1F5F9] text-[13px]">
+                {filtered.map((intern) => {
+                  const resolved = resolveOfferForIntern(template, intern);
+                  const mailtoHref = buildMailtoHref(resolved);
+                  const statusText =
+                    intern.status === 'sent'
+                      ? 'Sent'
+                      : intern.status === 'downloaded'
+                      ? 'Downloaded'
+                      : 'Ready';
+                  const statusClass =
+                    intern.status === 'sent'
+                      ? 'text-[#15803D]'
+                      : intern.status === 'downloaded'
+                      ? 'text-[#1E3A8A]'
+                      : 'text-[#B45309]';
+
+                  return (
+                    <tr
+                      key={intern.id}
+                      className="hover:bg-[#F8FAFC] transition-colors group"
+                    >
+                      <td className="py-3 pl-5 pr-2">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(intern.id)}
+                          onChange={() => toggleOne(intern.id)}
+                          aria-label={`Select ${intern.name}`}
+                          className="rounded border-[#CBD5E1] accent-[#0F172A] cursor-pointer"
+                        />
+                      </td>
+                      <td className="py-3 px-3 min-w-[200px]">
+                        <button
+                          type="button"
+                          onClick={() => onSelectIntern(intern)}
+                          className="text-left group-hover:underline font-medium text-[#0F172A] cursor-pointer block truncate max-w-[260px]"
+                        >
+                          {intern.name}
+                        </button>
+                        <div className="text-[12px] text-[#64748B] truncate max-w-[260px]">
+                          {intern.email}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 font-mono text-[12px] text-[#475569] tabular-nums whitespace-nowrap">
+                        {intern.offerRef}
+                      </td>
+                      <td className="py-3 px-3 text-[#334155] truncate max-w-[200px]">
+                        {resolved.role}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <span className={`font-medium text-[12.5px] ${statusClass}`}>
+                          {statusText}
+                        </span>
+                        {intern.downloadCount > 0 && (
+                          <span className="text-[11.5px] text-[#94A3B8] ml-1.5 tabular-nums">
+                            · {intern.downloadCount}× PDF
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-right text-[12px] text-[#64748B] tabular-nums whitespace-nowrap">
+                        {formatShortDateTime(intern.sentAt || intern.downloadedAt || intern.updatedAt)}
+                      </td>
+                      <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => onSelectIntern(intern)}
+                            className="p-1.5 text-[#475569] hover:text-[#0F172A] hover:bg-[#E2E8F0]/70 rounded transition-colors cursor-pointer"
+                            title="Preview offer letter"
+                            aria-label={`Preview ${intern.name}'s offer letter`}
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDownloadPdf(intern)}
+                            className="p-1.5 text-[#475569] hover:text-[#0F172A] hover:bg-[#E2E8F0]/70 rounded transition-colors cursor-pointer"
+                            title="Download PDF"
+                            aria-label={`Download PDF for ${intern.name}`}
+                          >
+                            <Download className="w-4 h-4" />
+                          </button>
+                          <a
+                            href={mailtoHref}
+                            onClick={() => onEmailOpened(intern)}
+                            className="p-1.5 text-[#475569] hover:text-[#1E3A8A] hover:bg-[#DBEAFE]/60 rounded transition-colors"
+                            title="Open pre-filled email draft"
+                            aria-label={`Email ${intern.name}`}
+                          >
+                            <Mail className="w-4 h-4" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteBatch([intern])}
+                            className="p-1.5 text-[#94A3B8] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded transition-colors cursor-pointer"
+                            title="Delete intern"
+                            aria-label={`Delete ${intern.name}`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Helpful footer strip when unsent offers exist */}
+        {counts.total > 0 && counts.sent < counts.total && (
+          <div className="px-5 py-3 bg-[#F8FAFC] border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
+            <span className="text-[#475569] tabular-nums">
+              {counts.total - counts.sent} offer letter{counts.total - counts.sent === 1 ? '' : 's'} still pending send.
+            </span>
+            <button
+              type="button"
+              onClick={onStartDispatch}
+              className="inline-flex items-center gap-1.5 font-medium text-[#1E3A8A] hover:text-[#0F172A] cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Send className="w-3.5 h-3.5" />
+              Open Dispatch Queue
+            </button>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};

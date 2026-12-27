@@ -1,0 +1,6 @@
+{
+  "name": "OfferDesk",
+  "description": "Admin workspace to sign in with Google, add interns by name and email, generate polished internship offer letter PDFs, and prepare emails for dispatch.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

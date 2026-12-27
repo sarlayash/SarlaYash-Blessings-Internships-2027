@@ -1,0 +1,32 @@
+rules_version = '2';
+
+// Reference Firestore security rules for your Firebase project (sarlayash-mission-day-2).
+// Apply these in Firebase Console -> Firestore Database -> Rules.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/settings/{docId} {
+      allow read, write: if isOwner(userId);
+    }
+
+    match /users/{userId}/interns/{internId} {
+      allow read, write: if isOwner(userId);
+    }
+
+    match /users/{userId}/activity/{activityId} {
+      allow read, write: if isOwner(userId);
+    }
+
+    // Default deny for everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

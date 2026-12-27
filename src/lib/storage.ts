@@ -1,0 +1,418 @@
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  increment,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  runTransaction,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  ActivityAction,
+  ActivityEntry,
+  InternRecord,
+  OfferTemplate,
+} from '../types';
+import {
+  createDefaultTemplate,
+  formatOfferRef,
+  getTodayIso,
+  titleCaseName,
+} from './defaults';
+import { db, formatFirestoreError, OperationType } from './firebase';
+
+const LOGO_STORAGE_PREFIX = 'offerdesk_logo_';
+
+export function saveLocalLogo(uid: string, dataUrl: string): void {
+  try {
+    if (!dataUrl) {
+      localStorage.removeItem(`${LOGO_STORAGE_PREFIX}${uid}`);
+    } else {
+      localStorage.setItem(`${LOGO_STORAGE_PREFIX}${uid}`, dataUrl);
+    }
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+export function getLocalLogo(uid: string): string {
+  try {
+    return localStorage.getItem(`${LOGO_STORAGE_PREFIX}${uid}`) || '';
+  } catch {
+    return '';
+  }
+}
+
+function templateDocRef(uid: string) {
+  return doc(db, 'users', uid, 'settings', 'template');
+}
+
+function internsCollectionRef(uid: string) {
+  return collection(db, 'users', uid, 'interns');
+}
+
+function activityCollectionRef(uid: string) {
+  return collection(db, 'users', uid, 'activity');
+}
+
+function sanitizeTemplateForFirestore(template: OfferTemplate): OfferTemplate {
+  // Keep Firestore doc compact; store large raster logos in localStorage
+  const safeLogo =
+    template.logoDataUrl && template.logoDataUrl.length < 32000
+      ? template.logoDataUrl
+      : '';
+  return {
+    ...template,
+    logoDataUrl: safeLogo,
+    companyName: template.companyName.slice(0, 120),
+    companyTagline: template.companyTagline.slice(0, 120),
+    companyAddress: template.companyAddress.slice(0, 260),
+    companyWebsite: template.companyWebsite.slice(0, 160),
+    companyEmail: template.companyEmail.slice(0, 160),
+    companyPhone: template.companyPhone.slice(0, 60),
+    offerPrefix: template.offerPrefix.slice(0, 10),
+    defaultRole: template.defaultRole.slice(0, 140),
+    defaultDepartment: template.defaultDepartment.slice(0, 100),
+    defaultDuration: template.defaultDuration.slice(0, 80),
+    defaultWorkMode: template.defaultWorkMode.slice(0, 60),
+    defaultLocation: template.defaultLocation.slice(0, 140),
+    defaultStipend: template.defaultStipend.slice(0, 120),
+    defaultWorkingHours: template.defaultWorkingHours.slice(0, 120),
+    defaultReportingTo: template.defaultReportingTo.slice(0, 120),
+    letterSubjectLine: template.letterSubjectLine.slice(0, 200),
+    greetingLine: template.greetingLine.slice(0, 120),
+    openingParagraph: template.openingParagraph.slice(0, 2000),
+    responsibilitiesParagraph: template.responsibilitiesParagraph.slice(0, 2000),
+    termsBullets: template.termsBullets.map((b) => b.slice(0, 600)).slice(0, 12),
+    closingParagraph: template.closingParagraph.slice(0, 1500),
+    signatoryName: template.signatoryName.slice(0, 120),
+    signatoryTitle: template.signatoryTitle.slice(0, 120),
+    emailSubjectTemplate: template.emailSubjectTemplate.slice(0, 220),
+    emailBodyTemplate: template.emailBodyTemplate.slice(0, 4000),
+    updatedAt: Date.now(),
+  };
+}
+
+export async function loadOrCreateTemplate(
+  uid: string,
+  adminName?: string | null,
+  adminEmail?: string | null
+): Promise<OfferTemplate> {
+  const path = `users/${uid}/settings/template`;
+  const ref = templateDocRef(uid);
+  const localLogo = getLocalLogo(uid);
+
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const defaults = createDefaultTemplate(adminName, adminEmail);
+      const data = snap.data() as Partial<OfferTemplate>;
+      return {
+        ...defaults,
+        ...data,
+        termsBullets:
+          Array.isArray(data.termsBullets) && data.termsBullets.length > 0
+            ? data.termsBullets
+            : defaults.termsBullets,
+        logoDataUrl: data.logoDataUrl || localLogo || '',
+      };
+    }
+
+    const fresh = createDefaultTemplate(adminName, adminEmail);
+    await setDoc(ref, sanitizeTemplateForFirestore(fresh));
+    return {
+      ...fresh,
+      logoDataUrl: localLogo || '',
+    };
+  } catch (error) {
+    console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.GET, path)));
+    throw error;
+  }
+}
+
+export async function saveTemplate(uid: string, template: OfferTemplate): Promise<void> {
+  const path = `users/${uid}/settings/template`;
+  saveLocalLogo(uid, template.logoDataUrl || '');
+
+  try {
+    const ref = templateDocRef(uid);
+    const payload = sanitizeTemplateForFirestore(template);
+    await setDoc(ref, payload, { merge: true });
+    await logActivity(uid, 'template_updated', `Updated offer letter template for ${template.companyName}`);
+  } catch (error) {
+    console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.WRITE, path)));
+    throw error;
+  }
+}
+
+export function subscribeInterns(
+  uid: string,
+  onData: (interns: InternRecord[]) => void,
+  onError: (error: unknown) => void
+): () => void {
+  const path = `users/${uid}/interns`;
+  const q = query(internsCollectionRef(uid), orderBy('createdAt', 'desc'), limit(500));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows: InternRecord[] = snapshot.docs.map((d) => {
+        const data = d.data() as Omit<InternRecord, 'id'>;
+        return {
+          id: d.id,
+          ...data,
+          downloadCount: Number(data.downloadCount) || 0,
+        };
+      });
+      onData(rows);
+    },
+    (error) => {
+      console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.LIST, path)));
+      onError(error);
+    }
+  );
+}
+
+export function subscribeActivity(
+  uid: string,
+  onData: (entries: ActivityEntry[]) => void,
+  onError: (error: unknown) => void
+): () => void {
+  const path = `users/${uid}/activity`;
+  const q = query(activityCollectionRef(uid), orderBy('createdAt', 'desc'), limit(120));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows: ActivityEntry[] = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<ActivityEntry, 'id'>),
+      }));
+      onData(rows);
+    },
+    (error) => {
+      console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.LIST, path)));
+      onError(error);
+    }
+  );
+}
+
+export async function addInternsBatch(
+  uid: string,
+  entries: Array<{ name: string; email: string }>,
+  template: OfferTemplate
+): Promise<InternRecord[]> {
+  if (entries.length === 0) return [];
+  const path = `users/${uid}/interns`;
+
+  try {
+    // Atomically reserve a contiguous block of offer reference numbers
+    const startSeq = await runTransaction(db, async (tx) => {
+      const tRef = templateDocRef(uid);
+      const tSnap = await tx.get(tRef);
+      const currentSeq = tSnap.exists()
+        ? Number((tSnap.data() as Partial<OfferTemplate>).nextSequence) || 1
+        : Number(template.nextSequence) || 1;
+      const nextSeq = currentSeq + entries.length;
+      if (tSnap.exists()) {
+        tx.update(tRef, { nextSequence: nextSeq, updatedAt: Date.now() });
+      } else {
+        tx.set(tRef, sanitizeTemplateForFirestore({ ...template, nextSequence: nextSeq }));
+      }
+      return currentSeq;
+    });
+
+    const now = Date.now();
+    const issueDate = getTodayIso();
+    const created: InternRecord[] = [];
+    const batch = writeBatch(db);
+
+    entries.forEach((entry, idx) => {
+      const newRef = doc(internsCollectionRef(uid));
+      const cleanName = titleCaseName(entry.name).slice(0, 120);
+      const cleanEmail = entry.email.trim().toLowerCase().slice(0, 180);
+      const offerRef = formatOfferRef(template.offerPrefix, startSeq + idx);
+      const payload: Omit<InternRecord, 'id'> = {
+        name: cleanName,
+        email: cleanEmail,
+        offerRef,
+        status: 'ready',
+        issueDate,
+        downloadCount: 0,
+        createdAt: now + idx,
+        updatedAt: now + idx,
+      };
+      batch.set(newRef, payload);
+      created.push({ id: newRef.id, ...payload });
+    });
+
+    await batch.commit();
+
+    if (created.length === 1) {
+      await logActivity(uid, 'intern_added', `Added ${created[0].name} (${created[0].offerRef})`, {
+        internName: created[0].name,
+        internEmail: created[0].email,
+        offerRef: created[0].offerRef,
+      });
+    } else {
+      await logActivity(
+        uid,
+        'bulk_imported',
+        `Imported ${created.length} interns (${created[0].offerRef} – ${created[created.length - 1].offerRef})`
+      );
+    }
+
+    return created;
+  } catch (error) {
+    console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.WRITE, path)));
+    throw error;
+  }
+}
+
+export async function updateIntern(
+  uid: string,
+  internId: string,
+  updates: Partial<Omit<InternRecord, 'id'>>
+): Promise<void> {
+  const path = `users/${uid}/interns/${internId}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'interns', internId), {
+      ...updates,
+      updatedAt: Date.now(),
+    });
+  } catch (error) {
+    console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.UPDATE, path)));
+    throw error;
+  }
+}
+
+export async function recordPdfDownload(
+  uid: string,
+  intern: InternRecord
+): Promise<void> {
+  const path = `users/${uid}/interns/${intern.id}`;
+  const now = Date.now();
+  try {
+    await updateDoc(doc(db, 'users', uid, 'interns', intern.id), {
+      downloadCount: increment(1),
+      downloadedAt: now,
+      status: intern.status === 'sent' ? 'sent' : 'downloaded',
+      updatedAt: now,
+    });
+    await logActivity(uid, 'pdf_downloaded', `Downloaded PDF offer letter for ${intern.name}`, {
+      internName: intern.name,
+      internEmail: intern.email,
+      offerRef: intern.offerRef,
+    });
+  } catch (error) {
+    console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.UPDATE, path)));
+    throw error;
+  }
+}
+
+export async function markInternsSent(
+  uid: string,
+  interns: InternRecord[]
+): Promise<void> {
+  if (interns.length === 0) return;
+  const path = `users/${uid}/interns`;
+  const now = Date.now();
+  try {
+    const batch = writeBatch(db);
+    interns.forEach((intern) => {
+      batch.update(doc(db, 'users', uid, 'interns', intern.id), {
+        status: 'sent',
+        sentAt: now,
+        updatedAt: now,
+      });
+    });
+    await batch.commit();
+
+    if (interns.length === 1) {
+      await logActivity(uid, 'marked_sent', `Marked offer for ${interns[0].name} as sent`, {
+        internName: interns[0].name,
+        internEmail: interns[0].email,
+        offerRef: interns[0].offerRef,
+      });
+    } else {
+      await logActivity(uid, 'marked_sent', `Marked ${interns.length} offer letters as sent`);
+    }
+  } catch (error) {
+    console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.UPDATE, path)));
+    throw error;
+  }
+}
+
+export async function deleteInternsBatch(
+  uid: string,
+  interns: InternRecord[]
+): Promise<void> {
+  if (interns.length === 0) return;
+  const path = `users/${uid}/interns`;
+  try {
+    const batch = writeBatch(db);
+    interns.forEach((intern) => {
+      batch.delete(doc(db, 'users', uid, 'interns', intern.id));
+    });
+    await batch.commit();
+
+    if (interns.length === 1) {
+      await logActivity(uid, 'intern_deleted', `Removed ${interns[0].name} (${interns[0].offerRef})`, {
+        internName: interns[0].name,
+        internEmail: interns[0].email,
+        offerRef: interns[0].offerRef,
+      });
+    } else {
+      await logActivity(uid, 'intern_deleted', `Removed ${interns.length} intern records`);
+    }
+  } catch (error) {
+    console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.DELETE, path)));
+    throw error;
+  }
+}
+
+export async function deleteSingleIntern(
+  uid: string,
+  intern: InternRecord
+): Promise<void> {
+  const path = `users/${uid}/interns/${intern.id}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'interns', intern.id));
+    await logActivity(uid, 'intern_deleted', `Removed ${intern.name} (${intern.offerRef})`, {
+      internName: intern.name,
+      internEmail: intern.email,
+      offerRef: intern.offerRef,
+    });
+  } catch (error) {
+    console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.DELETE, path)));
+    throw error;
+  }
+}
+
+export async function logActivity(
+  uid: string,
+  action: ActivityAction,
+  summary: string,
+  meta?: { internName?: string; internEmail?: string; offerRef?: string }
+): Promise<void> {
+  const path = `users/${uid}/activity`;
+  try {
+    await addDoc(activityCollectionRef(uid), {
+      action,
+      summary: summary.slice(0, 260),
+      ...(meta?.internName ? { internName: meta.internName.slice(0, 120) } : {}),
+      ...(meta?.internEmail ? { internEmail: meta.internEmail.slice(0, 180) } : {}),
+      ...(meta?.offerRef ? { offerRef: meta.offerRef.slice(0, 40) } : {}),
+      createdAt: Date.now(),
+    });
+  } catch (error) {
+    console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.CREATE, path)));
+  }
+}

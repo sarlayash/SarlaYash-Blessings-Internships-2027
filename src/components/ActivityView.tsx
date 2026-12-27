@@ -1,0 +1,84 @@
+import React from 'react';
+import { formatShortDateTime } from '../lib/defaults';
+import { ActivityEntry } from '../types';
+
+interface ActivityViewProps {
+  entries: ActivityEntry[];
+  loading: boolean;
+}
+
+const ACTION_LABELS: Record<ActivityEntry['action'], string> = {
+  intern_added: 'Intern Added',
+  bulk_imported: 'Bulk Import',
+  pdf_downloaded: 'PDF Downloaded',
+  bulk_zip_downloaded: 'ZIP Export',
+  email_opened: 'Email Draft Opened',
+  email_copied: 'Email Copied',
+  marked_sent: 'Offer Sent',
+  template_updated: 'Template Updated',
+  intern_deleted: 'Intern Removed',
+};
+
+export const ActivityView: React.FC<ActivityViewProps> = ({ entries, loading }) => {
+  return (
+    <div className="bg-white border border-[#E2E8F0] rounded-lg overflow-hidden">
+      <div className="px-5 py-4 border-b border-[#E2E8F0]">
+        <h2 className="text-[15px] font-semibold text-[#0F172A]">Activity History</h2>
+        <p className="text-[12.5px] text-[#64748B] mt-0.5">
+          Recent actions across interns, offer letter exports, and template updates.
+        </p>
+      </div>
+
+      {loading ? (
+        <div className="p-5 space-y-3">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-10 bg-[#F1F5F9] rounded animate-pulse" />
+          ))}
+        </div>
+      ) : entries.length === 0 ? (
+        <div className="px-6 py-16 text-center">
+          <h3 className="text-[15px] font-semibold text-[#0F172A]">No activity recorded yet</h3>
+          <p className="text-[13.5px] text-[#64748B] mt-1">
+            Events will appear here as you add interns, download PDFs, and send offer letters.
+          </p>
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-[13px]">
+            <thead>
+              <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[12px] font-medium text-[#64748B]">
+                <th className="py-2.5 px-5">Action</th>
+                <th className="py-2.5 px-3">Details</th>
+                <th className="py-2.5 px-3">Reference</th>
+                <th className="py-2.5 px-5 text-right">Time</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#F1F5F9]">
+              {entries.map((entry) => (
+                <tr key={entry.id} className="hover:bg-[#F8FAFC]">
+                  <td className="py-3 px-5 font-medium text-[#0F172A] whitespace-nowrap">
+                    {ACTION_LABELS[entry.action] || entry.action}
+                  </td>
+                  <td className="py-3 px-3 text-[#334155]">
+                    {entry.summary}
+                    {entry.internEmail && (
+                      <span className="text-[#94A3B8] ml-1.5 text-[12px]">
+                        · {entry.internEmail}
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-3 px-3 font-mono text-[12px] text-[#64748B] tabular-nums whitespace-nowrap">
+                    {entry.offerRef || '—'}
+                  </td>
+                  <td className="py-3 px-5 text-right text-[12px] text-[#64748B] tabular-nums whitespace-nowrap">
+                    {formatShortDateTime(entry.createdAt)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+};

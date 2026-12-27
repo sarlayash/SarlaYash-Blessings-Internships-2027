@@ -1,0 +1,426 @@
+import { InternRecord, OfferTemplate, ParsedInternCandidate, ResolvedOffer } from '../types';
+
+export const ACCENT_PRESETS = [
+  { name: 'Slate Navy', value: '#0F172A' },
+  { name: 'Royal Indigo', value: '#1E3A8A' },
+  { name: 'Forest Pine', value: '#14532D' },
+  { name: 'Burgundy Ink', value: '#7F1D1D' },
+  { name: 'Steel Teal', value: '#155E75' },
+  { name: 'Charcoal', value: '#27272A' },
+];
+
+export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/i;
+
+export function getTodayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getFutureIso(daysFromNow: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + daysFromNow);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function formatLongDate(isoOrDate?: string): string {
+  if (!isoOrDate) return formatLongDate(getTodayIso());
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(isoOrDate)
+    ? new Date(`${isoOrDate}T00:00:00`)
+    : new Date(isoOrDate);
+  if (Number.isNaN(parsed.getTime())) return isoOrDate;
+  return parsed.toLocaleDateString('en-US', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+export function formatShortDateTime(timestamp?: number): string {
+  if (!timestamp) return '—';
+  return new Date(timestamp).toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+export function createDefaultTemplate(adminName?: string | null, adminEmail?: string | null): OfferTemplate {
+  return {
+    companyName: 'Your Organization Name',
+    companyTagline: 'People & Talent Operations',
+    companyAddress: '100 Market Street, Suite 400 · City, State 10001',
+    companyWebsite: 'www.example.com',
+    companyEmail: adminEmail || 'hr@example.com',
+    companyPhone: '',
+    logoDataUrl: '',
+    accentColor: '#0F172A',
+    letterStyle: 'executive',
+    offerPrefix: 'OFR',
+    nextSequence: 1,
+
+    defaultRole: 'Software Engineering Intern',
+    defaultDepartment: 'Engineering',
+    defaultDuration: '12 Weeks',
+    defaultWorkMode: 'Hybrid',
+    defaultLocation: 'Remote / Headquarters',
+    defaultStipend: 'Stipend to be confirmed',
+    defaultStartDate: getFutureIso(14),
+    defaultDeadlineDays: 7,
+    defaultWorkingHours: 'Monday to Friday · Full-time (40 hrs/week)',
+    defaultReportingTo: 'Internship Program Lead',
+
+    letterSubjectLine: 'Offer of Internship — {{role}}',
+    greetingLine: 'Dear {{name}},',
+    openingParagraph:
+      'We are pleased to offer you an internship position as {{role}} in the {{department}} team at {{company}}. Following our review of your profile, we are confident that your skills, curiosity, and initiative will make a meaningful contribution to our ongoing projects.',
+    responsibilitiesParagraph:
+      'During this {{duration}} program, you will collaborate closely with mentors and team members on real-world deliverables, participate in team reviews, and receive structured feedback to support your professional growth.',
+    termsBullets: [
+      'Your internship is scheduled to begin on {{startDate}} for a duration of {{duration}} ({{workMode}} — {{location}}).',
+      'Compensation / Stipend: {{stipend}}, payable as per the organization’s standard schedule.',
+      'You will maintain confidentiality regarding all proprietary materials, codebases, and internal documentation accessed during your tenure.',
+      'Upon successful completion of the internship and assigned evaluations, you will receive an official Certificate of Completion.',
+      'Either party may conclude this internship arrangement with reasonable written notice in accordance with company policy.',
+    ],
+    closingParagraph:
+      'To accept this offer, please reply to this email confirming your acceptance by {{deadline}}. We look forward to welcoming you to {{company}} and supporting a rewarding internship experience.',
+    signatoryName: adminName || 'Program Administrator',
+    signatoryTitle: 'Authorized Signatory',
+
+    emailSubjectTemplate: 'Internship Offer Letter — {{role}} at {{company}} ({{offerRef}})',
+    emailBodyTemplate: `Dear {{name}},
+
+Congratulations! We are delighted to offer you the position of {{role}} with {{company}}.
+
+Please find your official internship offer letter attached as a PDF (Reference: {{offerRef}}).
+
+Key Summary:
+- Position: {{role}} ({{department}})
+- Start Date: {{startDate}}
+- Duration: {{duration}}
+- Work Mode: {{workMode}} — {{location}}
+- Stipend: {{stipend}}
+
+Please review the attached letter and reply to confirm your acceptance by {{deadline}}. If you have any questions, feel free to reply directly to this email.
+
+Warm regards,
+{{signatoryName}}
+{{signatoryTitle}}
+{{company}}`,
+    updatedAt: Date.now(),
+  };
+}
+
+export function formatOfferRef(prefix: string, sequence: number): string {
+  const cleanPrefix = (prefix || 'OFR').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || 'OFR';
+  const year = new Date().getFullYear();
+  return `${cleanPrefix}-${year}-${String(sequence).padStart(4, '0')}`;
+}
+
+export function interpolate(template: string, vars: Record<string, string>): string {
+  return template.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, key: string) => vars[key] ?? '');
+}
+
+export function resolveOfferForIntern(
+  template: OfferTemplate,
+  intern: Pick<
+    InternRecord,
+    | 'id'
+    | 'name'
+    | 'email'
+    | 'offerRef'
+    | 'issueDate'
+    | 'roleOverride'
+    | 'departmentOverride'
+    | 'durationOverride'
+    | 'workModeOverride'
+    | 'locationOverride'
+    | 'stipendOverride'
+    | 'startDateOverride'
+    | 'customNote'
+  >
+): ResolvedOffer {
+  const role = intern.roleOverride?.trim() || template.defaultRole;
+  const department = intern.departmentOverride?.trim() || template.defaultDepartment;
+  const duration = intern.durationOverride?.trim() || template.defaultDuration;
+  const workMode = intern.workModeOverride?.trim() || template.defaultWorkMode;
+  const location = intern.locationOverride?.trim() || template.defaultLocation;
+  const stipend = intern.stipendOverride?.trim() || template.defaultStipend;
+  const startDateIso = intern.startDateOverride?.trim() || template.defaultStartDate;
+
+  const issueBase = /^\d{4}-\d{2}-\d{2}$/.test(intern.issueDate)
+    ? new Date(`${intern.issueDate}T00:00:00`)
+    : new Date();
+  const deadlineDate = new Date(issueBase);
+  deadlineDate.setDate(deadlineDate.getDate() + (Number(template.defaultDeadlineDays) || 7));
+
+  const issueDateFormatted = formatLongDate(intern.issueDate);
+  const startDateFormatted = formatLongDate(startDateIso);
+  const deadlineFormatted = deadlineDate.toLocaleDateString('en-US', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  });
+
+  const vars: Record<string, string> = {
+    name: intern.name,
+    email: intern.email,
+    offerRef: intern.offerRef,
+    company: template.companyName,
+    role,
+    department,
+    duration,
+    workMode,
+    location,
+    stipend,
+    startDate: startDateFormatted,
+    issueDate: issueDateFormatted,
+    deadline: deadlineFormatted,
+    workingHours: template.defaultWorkingHours,
+    reportingTo: template.defaultReportingTo,
+    signatoryName: template.signatoryName,
+    signatoryTitle: template.signatoryTitle,
+  };
+
+  return {
+    internId: intern.id,
+    name: intern.name,
+    email: intern.email,
+    offerRef: intern.offerRef,
+    issueDateFormatted,
+    companyName: template.companyName,
+    companyTagline: template.companyTagline,
+    companyAddress: template.companyAddress,
+    companyWebsite: template.companyWebsite,
+    companyEmail: template.companyEmail,
+    companyPhone: template.companyPhone,
+    logoDataUrl: template.logoDataUrl,
+    accentColor: template.accentColor || '#0F172A',
+    letterStyle: template.letterStyle || 'executive',
+    role,
+    department,
+    duration,
+    workMode,
+    location,
+    stipend,
+    startDateFormatted,
+    deadlineFormatted,
+    workingHours: template.defaultWorkingHours,
+    reportingTo: template.defaultReportingTo,
+    subjectLine: interpolate(template.letterSubjectLine, vars),
+    greeting: interpolate(template.greetingLine, vars),
+    openingParagraph: interpolate(template.openingParagraph, vars),
+    responsibilitiesParagraph: interpolate(template.responsibilitiesParagraph, vars),
+    termsBullets: template.termsBullets
+      .map((line) => interpolate(line.trim(), vars))
+      .filter(Boolean),
+    closingParagraph: interpolate(template.closingParagraph, vars),
+    customNote: intern.customNote?.trim() || '',
+    signatoryName: template.signatoryName,
+    signatoryTitle: template.signatoryTitle,
+    emailSubject: interpolate(template.emailSubjectTemplate, vars),
+    emailBody: interpolate(template.emailBodyTemplate, vars),
+  };
+}
+
+export function buildMailtoHref(offer: ResolvedOffer): string {
+  const params = new URLSearchParams();
+  params.set('subject', offer.emailSubject);
+  params.set('body', offer.emailBody);
+  // Keep URLSearchParams %20 instead of '+' for maximum mail client compatibility
+  return `mailto:${encodeURIComponent(offer.email)}?${params.toString().replace(/\+/g, '%20')}`;
+}
+
+export function buildGmailComposeHref(offer: ResolvedOffer): string {
+  const params = new URLSearchParams();
+  params.set('view', 'cm');
+  params.set('fs', '1');
+  params.set('to', offer.email);
+  params.set('su', offer.emailSubject);
+  params.set('body', offer.emailBody);
+  return `https://mail.google.com/mail/?${params.toString()}`;
+}
+
+export function titleCaseName(raw: string): string {
+  return raw
+    .trim()
+    .replace(/\s+/g, ' ')
+    .split(' ')
+    .map((word) => (word ? word.charAt(0).toUpperCase() + word.slice(1) : ''))
+    .join(' ');
+}
+
+function inferNameFromEmail(email: string): string {
+  const local = email.split('@')[0] || 'Intern';
+  const cleaned = local.replace(/[._-]+/g, ' ').replace(/\d+/g, '').trim();
+  return cleaned ? titleCaseName(cleaned) : 'Intern';
+}
+
+/**
+ * Parses pasted text or CSV containing intern names & email addresses.
+ * Supports:
+ * - "Aarav Sharma, aarav@example.com"
+ * - "aarav@example.com, Aarav Sharma"
+ * - "Aarav Sharma <aarav@example.com>"
+ * - "Aarav Sharma\taarav@example.com"
+ * - "Aarav Sharma - aarav@example.com"
+ * - Single email per line (auto-infers name from local part)
+ */
+export function parseBulkInterns(rawText: string, existingEmails: Set<string>): ParsedInternCandidate[] {
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const seenInBatch = new Set<string>();
+  const results: ParsedInternCandidate[] = [];
+
+  for (const line of lines) {
+    // Skip obvious CSV header rows
+    const lower = line.toLowerCase();
+    if (
+      (lower.includes('name') && lower.includes('email')) &&
+      !EMAIL_REGEX.test(line.replace(/[,;\t]/g, ' '))
+    ) {
+      const tokens = line.split(/[,;\t]/).map((t) => t.trim().toLowerCase());
+      if (tokens.some((t) => t === 'email' || t === 'email id' || t === 'email address')) {
+        continue;
+      }
+    }
+
+    let name = '';
+    let email = '';
+
+    // Format: Name <email@domain.com>
+    const angleMatch = line.match(/^(.+?)\s*<([^>]+)>$/);
+    if (angleMatch) {
+      name = angleMatch[1].replace(/^["']|["']$/g, '').trim();
+      email = angleMatch[2].trim().toLowerCase();
+    } else {
+      // Split by tab, semicolon, comma, or pipe
+      const parts = line
+        .split(/[\t;|,]/)
+        .map((p) => p.replace(/^["']|["']$/g, '').trim())
+        .filter(Boolean);
+
+      if (parts.length >= 2) {
+        const emailIdx = parts.findIndex((p) => p.includes('@'));
+        if (emailIdx !== -1) {
+          email = parts[emailIdx].toLowerCase();
+          const nameParts = parts.filter((_, i) => i !== emailIdx);
+          name = nameParts[0] || inferNameFromEmail(email);
+        } else {
+          name = parts[0];
+          email = parts[1].toLowerCase();
+        }
+      } else {
+        // Fallback: try "Name - email" or extract email token anywhere in the line
+        const emailMatch = line.match(/[^\s,;<>]+@[^\s,;<>]+\.[^\s,;<>]+/);
+        if (emailMatch) {
+          email = emailMatch[0].toLowerCase();
+          const leftover = line
+            .replace(emailMatch[0], '')
+            .replace(/^[\s\-–—:]+|[\s\-–—:]+$/g, '')
+            .trim();
+          name = leftover || inferNameFromEmail(email);
+        } else {
+          name = line;
+          email = '';
+        }
+      }
+    }
+
+    name = titleCaseName(name);
+    const valid = Boolean(name) && EMAIL_REGEX.test(email);
+    const duplicate = Boolean(email) && (existingEmails.has(email) || seenInBatch.has(email));
+
+    if (valid && !duplicate) {
+      seenInBatch.add(email);
+    }
+
+    results.push({
+      name: name || '—',
+      email: email || '—',
+      valid,
+      duplicate,
+      reason: !email
+        ? 'Missing email'
+        : !EMAIL_REGEX.test(email)
+        ? 'Invalid email format'
+        : duplicate
+        ? 'Already in list'
+        : undefined,
+    });
+  }
+
+  return results;
+}
+
+export function exportInternsCsv(interns: InternRecord[], template: OfferTemplate): string {
+  const header = [
+    'Offer Ref',
+    'Full Name',
+    'Email',
+    'Status',
+    'Role',
+    'Department',
+    'Start Date',
+    'Duration',
+    'Work Mode',
+    'Location',
+    'Stipend',
+    'Issue Date',
+    'Downloads',
+    'Sent At',
+  ];
+
+  const escape = (val: string | number | undefined) => {
+    const str = String(val ?? '');
+    if (/[",\n\r]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const rows = interns.map((intern) => {
+    const resolved = resolveOfferForIntern(template, intern);
+    return [
+      intern.offerRef,
+      intern.name,
+      intern.email,
+      intern.status,
+      resolved.role,
+      resolved.department,
+      intern.startDateOverride || template.defaultStartDate,
+      resolved.duration,
+      resolved.workMode,
+      resolved.location,
+      resolved.stipend,
+      intern.issueDate,
+      intern.downloadCount || 0,
+      intern.sentAt ? new Date(intern.sentAt).toISOString() : '',
+    ]
+      .map(escape)
+      .join(',');
+  });
+
+  return [header.join(','), ...rows].join('\r\n');
+}
+
+export function triggerFileDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
