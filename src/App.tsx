@@ -24,6 +24,7 @@ import { InternDetailDrawer } from './components/InternDetailDrawer';
 import { InternsView } from './components/InternsView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { VerifyView } from './components/VerifyView';
 import {
   createDefaultTemplate,
   formatOfferRef,
@@ -82,6 +83,21 @@ interface ToastMessage {
 }
 
 export default function App() {
+  const [verifyRoute, setVerifyRoute] = useState<{ active: boolean; token: string }>(() => {
+    const h = typeof window !== 'undefined' ? window.location.hash : '';
+    if (h === '#verify' || h.startsWith('#verify=')) {
+      let token = '';
+      if (h.startsWith('#verify=')) {
+        try {
+          token = decodeURIComponent(h.slice('#verify='.length));
+        } catch {
+          token = h.slice('#verify='.length);
+        }
+      }
+      return { active: true, token };
+    }
+    return { active: false, token: '' };
+  });
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [isSigningIn, setIsSigningIn] = useState(false);
@@ -149,6 +165,22 @@ export default function App() {
     setActivity(cachedActivity);
     setDataLoading(false);
   };
+
+  useEffect(() => {
+    const syncHash = () => {
+      const h = window.location.hash || '';
+      if (h === '#verify' || h.startsWith('#verify=')) {
+        setVerifyRoute({
+          active: true,
+          token: h.startsWith('#verify=') ? decodeURIComponent(h.slice('#verify='.length)) : '',
+        });
+      } else {
+        setVerifyRoute({ active: false, token: '' });
+      }
+    };
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
+  }, []);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
@@ -750,6 +782,21 @@ export default function App() {
       subtitle: 'Audit trail of added interns, exports, and sent offers.',
     },
   };
+
+  if (verifyRoute.active) {
+    return (
+      <ErrorBoundary>
+        <VerifyView
+          initialToken={verifyRoute.token}
+          onBack={() => {
+            window.history.replaceState(null, '', window.location.pathname + window.location.search);
+            setVerifyRoute({ active: false, token: '' });
+          }}
+        />
+        <OfflineIndicator />
+      </ErrorBoundary>
+    );
+  }
 
   if (!authReady) {
     return (

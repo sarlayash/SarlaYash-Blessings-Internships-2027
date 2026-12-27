@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
 import { ResolvedOffer } from '../types';
 import { triggerFileDownload } from './defaults';
+import { buildVerificationUrl, createQrMatrix } from './verification';
 
 const resolvedBase =
   typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
@@ -133,6 +134,9 @@ export function buildOfferPdfDoc(
   const bodyFont = isEditorial ? 'times' : 'helvetica';
   const headingFont = isEditorial ? 'times' : 'helvetica';
 
+  const verification = buildVerificationUrl(offer);
+  const qrMatrix = createQrMatrix(verification.url);
+
   let pageNumber = 1;
   let y = 12;
 
@@ -143,14 +147,17 @@ export function buildOfferPdfDoc(
     pdf.line(marginX, footerY - 3.6, pageWidth - marginX, footerY - 3.6);
 
     pdf.setFont(bodyFont, 'normal');
-    pdf.setFontSize(7.2);
+    pdf.setFontSize(7.1);
     pdf.setTextColor(...inkMuted);
 
     const footerLeftParts = [offer.companyName, offer.companyWebsite, offer.companyEmail].filter(Boolean);
     pdf.text(sanitizePdfText(footerLeftParts.join('  ·  ')), marginX, footerY);
-    pdf.text(sanitizePdfText(`Ref: ${offer.offerRef}  ·  Page ${currentPage}`), pageWidth - marginX, footerY, {
-      align: 'right',
-    });
+    pdf.text(
+      sanitizePdfText(`Ref: ${offer.offerRef}  ·  Verify: ${verification.code}  ·  Page ${currentPage}`),
+      pageWidth - marginX,
+      footerY,
+      { align: 'right' }
+    );
   };
 
   const ensureSpace = (neededMm: number) => {
@@ -427,36 +434,91 @@ export function buildOfferPdfDoc(
   writeWrapped(offer.closingParagraph, marginX, contentWidth, 8.7, 4.1, 'normal', inkPrimary);
   y += 6.0;
 
-  // --- SIGNATURE BLOCK ---
-  ensureSpace(24);
+  // --- SIGNATURE BLOCK + VECTOR QR VERIFICATION ---
+  ensureSpace(30);
+  const sigTopY = y;
+
   pdf.setFont(bodyFont, 'normal');
   pdf.setFontSize(8.7);
   pdf.setTextColor(...inkPrimary);
-  pdf.text('Sincerely,', marginX, y);
-  y += 10.5;
+  pdf.text('Sincerely,', marginX, sigTopY);
+
+  const lineY = sigTopY + 10.5;
+  const sigColWidth = 54;
+  const sigGap = 10;
+  const acceptX = marginX + sigColWidth + sigGap;
 
   pdf.setDrawColor(...inkMuted);
   pdf.setLineWidth(0.3);
-  pdf.line(marginX, y, marginX + 60, y);
-  pdf.line(pageWidth - marginX - 64, y, pageWidth - marginX, y);
-  y += 3.9;
+  pdf.line(marginX, lineY, marginX + sigColWidth, lineY);
+  pdf.line(acceptX, lineY, acceptX + sigColWidth, lineY);
 
   pdf.setFont(headingFont, 'bold');
-  pdf.setFontSize(8.8);
+  pdf.setFontSize(8.6);
   pdf.setTextColor(...inkPrimary);
-  pdf.text(sanitizePdfText(offer.signatoryName), marginX, y);
-  pdf.text(sanitizePdfText(`Accepted by: ${offer.name}`), pageWidth - marginX - 64, y);
-  y += 3.6;
+  pdf.text(sanitizePdfText(offer.signatoryName), marginX, lineY + 3.9);
+  pdf.text(
+    sanitizePdfText(
+      pdf.splitTextToSize(`Accepted by: ${offer.name}`, sigColWidth)[0] || `Accepted by: ${offer.name}`
+    ),
+    acceptX,
+    lineY + 3.9
+  );
 
   pdf.setFont(bodyFont, 'normal');
-  pdf.setFontSize(7.9);
+  pdf.setFontSize(7.6);
   pdf.setTextColor(...inkSecondary);
-  pdf.text(sanitizePdfText(offer.signatoryTitle), marginX, y);
-  pdf.text('Signature & Date', pageWidth - marginX - 64, y);
-  y += 3.5;
+  pdf.text(sanitizePdfText(offer.signatoryTitle), marginX, lineY + 7.5);
+  pdf.text('Signature & Date', acceptX, lineY + 7.5);
 
   pdf.setTextColor(...inkMuted);
-  pdf.text(sanitizePdfText(offer.companyName), marginX, y);
+  pdf.text(sanitizePdfText(offer.companyName), marginX, lineY + 11.0);
+
+  // Right-aligned crisp vector QR verification box (24mm for fast mobile scan)
+  const qrBoxSize = 24;
+  const qrQuietModules = 2;
+  const totalModules = qrMatrix.size + qrQuietModules * 2;
+  const moduleSize = qrBoxSize / totalModules;
+  const qrX = pageWidth - marginX - qrBoxSize - 1.2;
+  const qrY = sigTopY - 4.0;
+
+  // Frame + clean white quiet zone
+  pdf.setFillColor(255, 255, 255);
+  pdf.setDrawColor(...borderLight);
+  pdf.setLineWidth(0.3);
+  pdf.rect(qrX - 1.2, qrY - 1.2, qrBoxSize + 2.4, qrBoxSize + 2.4, 'FD');
+
+  // Vector QR modules (infinitely crisp at any zoom or print DPI)
+  pdf.setFillColor(...inkPrimary);
+  for (let r = 0; r < qrMatrix.size; r++) {
+    for (let c = 0; c < qrMatrix.size; c++) {
+      if (qrMatrix.isDark(r, c)) {
+        pdf.rect(
+          qrX + (c + qrQuietModules) * moduleSize,
+          qrY + (r + qrQuietModules) * moduleSize,
+          moduleSize + 0.015,
+          moduleSize + 0.015,
+          'F'
+        );
+      }
+    }
+  }
+
+  // Clickable hyperlink directly over the QR code inside PDF viewers
+  pdf.link(qrX - 1.2, qrY - 1.2, qrBoxSize + 2.4, qrBoxSize + 2.4, { url: verification.url });
+
+  const qrCenterX = qrX + qrBoxSize / 2;
+  pdf.setFont(bodyFont, 'bold');
+  pdf.setFontSize(6.6);
+  pdf.setTextColor(...accent);
+  pdf.text('SCAN TO VERIFY', qrCenterX, qrY + qrBoxSize + 3.4, { align: 'center' });
+
+  pdf.setFont('courier', 'normal');
+  pdf.setFontSize(6.4);
+  pdf.setTextColor(...inkSecondary);
+  pdf.text(verification.code, qrCenterX, qrY + qrBoxSize + 6.2, { align: 'center' });
+
+  y = Math.max(lineY + 13, qrY + qrBoxSize + 7.5);
 
   drawFooter(pageNumber);
 

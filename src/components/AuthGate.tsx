@@ -1,5 +1,5 @@
 import React from 'react';
-import { Mail, Lock, ArrowRight } from 'lucide-react';
+import { Mail, Lock, ArrowRight, ShieldCheck } from 'lucide-react';
 import { createDefaultTemplate, resolveOfferForIntern } from '../lib/defaults';
 import { ADMIN_EMAIL } from '../lib/firebase';
 import { OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
@@ -34,6 +34,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           OfferDesk
         </span>
         <div className="flex items-center gap-2.5 shrink-0">
+          <a
+            href="#verify"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors whitespace-nowrap shrink-0"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-[#15803D]" />
+            Verify Offer
+          </a>
           <PWAInstallButton variant="header" />
           <a
             href="#admin-login"
@@ -191,6 +198,10 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         <div className="max-w-[1280px] mx-auto flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-[#64748B]">
           <span>SarlaYash Learning Solutions LLP · Legacy of Values. Future of Learning.</span>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <a href="#verify" className="hover:text-[#0F172A] transition-colors font-medium">
+              Verify Offer
+            </a>
+            <span aria-hidden="true">·</span>
             <span>Powered By Kapil</span>
             <span aria-hidden="true">·</span>
             <a

@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
+import { buildVerificationUrl, createQrMatrix } from '../lib/verification';
 import { ResolvedOffer } from '../types';
 
 interface OfferLetterPreviewProps {
@@ -28,6 +29,33 @@ export const OfferLetterPreview: React.FC<OfferLetterPreviewProps> = ({
   ].filter(([, val]) => Boolean(val && val.trim()));
 
   const fontClass = isEditorial ? 'font-serif' : 'font-sans';
+
+  const { verification, qrPath, qrViewSize } = useMemo(() => {
+    const v = buildVerificationUrl(offer);
+    const matrix = createQrMatrix(v.url);
+    const quiet = 2;
+    const total = matrix.size + quiet * 2;
+    const parts: string[] = [];
+    for (let r = 0; r < matrix.size; r++) {
+      for (let c = 0; c < matrix.size; c++) {
+        if (matrix.isDark(r, c)) {
+          parts.push(`M${c + quiet},${r + quiet}h1v1h-1z`);
+        }
+      }
+    }
+    return { verification: v, qrPath: parts.join(''), qrViewSize: total };
+  }, [
+    offer.offerRef,
+    offer.name,
+    offer.email,
+    offer.role,
+    offer.companyName,
+    offer.startDateFormatted,
+    offer.duration,
+    offer.workMode,
+    offer.issueDateFormatted,
+    offer.signatoryName,
+  ]);
   const padClass = compact
     ? 'px-6 py-4 text-[10.5px] leading-[1.46]'
     : 'px-8 py-6 text-[11.5px] leading-[1.5]';
@@ -157,38 +185,65 @@ export const OfferLetterPreview: React.FC<OfferLetterPreviewProps> = ({
 
           <p className="mb-4 text-[#1E293B]">{offer.closingParagraph}</p>
 
-          {/* Signature block */}
-          <div className="mt-3">
-            <div className="text-[11px] text-[#0F172A] mb-7">Sincerely,</div>
-            <div className="grid grid-cols-2 gap-8">
-              <div>
-                <div className="border-t border-[#64748B] pt-1">
-                  <div className="font-semibold text-[11px] text-[#0F172A]">
-                    {offer.signatoryName || 'Kapil Narula'}
+          {/* Signature block + QR Verification */}
+          <div className="mt-3 flex items-end justify-between gap-5">
+            <div className="flex-1 min-w-0">
+              <div className="text-[11px] text-[#0F172A] mb-7">Sincerely,</div>
+              <div className="grid grid-cols-2 gap-6">
+                <div className="min-w-0">
+                  <div className="border-t border-[#64748B] pt-1">
+                    <div className="font-semibold text-[10.5px] text-[#0F172A] truncate">
+                      {offer.signatoryName || 'Kapil Narula'}
+                    </div>
+                    <div className="text-[9px] text-[#475569] truncate">{offer.signatoryTitle}</div>
+                    <div className="text-[9px] text-[#64748B] truncate">{offer.companyName}</div>
                   </div>
-                  <div className="text-[9.5px] text-[#475569]">{offer.signatoryTitle}</div>
-                  <div className="text-[9.5px] text-[#64748B]">{offer.companyName}</div>
                 </div>
-              </div>
-              <div>
-                <div className="border-t border-[#64748B] pt-1">
-                  <div className="font-semibold text-[11px] text-[#0F172A]">
-                    Accepted by: {offer.name}
+                <div className="min-w-0">
+                  <div className="border-t border-[#64748B] pt-1">
+                    <div className="font-semibold text-[10.5px] text-[#0F172A] truncate">
+                      Accepted by: {offer.name}
+                    </div>
+                    <div className="text-[9px] text-[#475569]">Signature &amp; Date</div>
                   </div>
-                  <div className="text-[9.5px] text-[#475569]">Signature &amp; Date</div>
                 </div>
               </div>
             </div>
+
+            <a
+              href={`#verify=${verification.token}`}
+              className="shrink-0 flex flex-col items-center group"
+              title="Preview QR verification page"
+            >
+              <div className="p-1 bg-white border border-[#CBD5E1] rounded group-hover:border-[#0F172A] transition-colors">
+                <svg
+                  viewBox={`0 0 ${qrViewSize} ${qrViewSize}`}
+                  className={compact ? 'w-[60px] h-[60px] block' : 'w-[74px] h-[74px] block'}
+                  role="img"
+                  aria-label={`QR verification code ${verification.code}`}
+                  shapeRendering="crispEdges"
+                >
+                  <rect width={qrViewSize} height={qrViewSize} fill="#FFFFFF" />
+                  <path d={qrPath} fill="#0F172A" />
+                </svg>
+              </div>
+              <span className="text-[7.5px] font-bold tracking-wider uppercase mt-1" style={{ color: accent }}>
+                Scan to Verify
+              </span>
+              <span className="font-mono text-[7.5px] text-[#475569] tabular-nums">
+                {verification.code}
+              </span>
+            </a>
           </div>
         </div>
 
         {/* Footer */}
-        <footer className="mt-5 pt-2 border-t border-[#E2E8F0] flex items-center justify-between gap-4 text-[9px] text-[#64748B]">
+        <footer className="mt-4 pt-2 border-t border-[#E2E8F0] flex items-center justify-between gap-4 text-[9px] text-[#64748B]">
           <span className="truncate">
             {[offer.companyName, offer.companyWebsite, offer.companyEmail].filter(Boolean).join(' · ')}
           </span>
           <span className="font-mono tabular-nums whitespace-nowrap shrink-0">
-            Ref: {offer.offerRef}
+            Ref: {offer.offerRef} · Verify: {verification.code}
           </span>
         </footer>
       </div>
