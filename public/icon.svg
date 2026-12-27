@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <rect width="128" height="128" rx="22" fill="#08080A"/>
+  <rect x="0" y="0" width="128" height="128" rx="22" fill="url(#edge)"/>
+  <ellipse cx="64" cy="36" rx="24" ry="5.5" stroke="#F5C954" stroke-width="4"/>
+  <path d="M22 44C30 48 41 53 50 61C41 59 31 54 22 44Z" fill="#F8FAFC"/>
+  <path d="M28 56C36 59 44 63 51 69C43 67 35 63 28 56Z" fill="#F8FAFC"/>
+  <path d="M106 44C98 48 87 53 78 61C87 59 97 54 106 44Z" fill="#F8FAFC"/>
+  <path d="M100 56C92 59 84 63 77 69C85 67 93 63 100 56Z" fill="#F8FAFC"/>
+  <circle cx="64" cy="56" r="11" fill="#2E9D44"/>
+  <circle cx="55" cy="60" r="8" fill="#268A3A"/>
+  <circle cx="73" cy="60" r="8" fill="#268A3A"/>
+  <rect x="61" y="64" width="6" height="22" rx="2" fill="#2E7D32"/>
+  <rect x="30" y="96" width="68" height="3.5" rx="1.75" fill="#EABA52"/>
+  <defs>
+    <linearGradient id="edge" x1="0" y1="64" x2="128" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8B1219" stop-opacity="0.72"/>
+      <stop offset="0.18" stop-color="#08080A" stop-opacity="0"/>
+      <stop offset="0.82" stop-color="#08080A" stop-opacity="0"/>
+      <stop offset="1" stop-color="#8B1219" stop-opacity="0.72"/>
+    </linearGradient>
+  </defs>
+</svg>

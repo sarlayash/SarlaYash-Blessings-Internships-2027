@@ -166,7 +166,9 @@ export const BuilderView: React.FC<BuilderViewProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => downloadOfferPdf(sampleOffer)}
+            onClick={() => {
+              void downloadOfferPdf(sampleOffer);
+            }}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] cursor-pointer whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5" />

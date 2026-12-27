@@ -19,14 +19,22 @@ import { DispatchView } from './components/DispatchView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { InternDetailDrawer } from './components/InternDetailDrawer';
 import { InternsView } from './components/InternsView';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { createDefaultTemplate, resolveOfferForIntern } from './lib/defaults';
 import {
+  ADMIN_EMAIL,
   auth,
   getFriendlyFirebaseError,
+  isAuthorizedAdmin,
   signInWithGoogle,
   signOutAdmin,
 } from './lib/firebase';
-import { downloadBulkOfferZip, downloadOfferPdf } from './lib/pdfGenerator';
+import {
+  downloadBulkOfferZip,
+  downloadOfferPdf,
+  OFFICIAL_BANNER_URL,
+} from './lib/pdfGenerator';
 import {
   addInternsBatch,
   deleteInternsBatch,
@@ -78,7 +86,23 @@ export default function App() {
   };
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      if (nextUser && !isAuthorizedAdmin(nextUser)) {
+        const attempted = nextUser.email || 'this account';
+        await signOutAdmin().catch(() => {});
+        setUser(null);
+        setInterns([]);
+        setActivity([]);
+        setActiveInternId(null);
+        setDbError(null);
+        setDataLoading(false);
+        setAuthError(
+          `Access denied for ${attempted}. Admin access is locked exclusively to ${ADMIN_EMAIL}.`
+        );
+        setAuthReady(true);
+        return;
+      }
+
       setUser(nextUser);
       setAuthReady(true);
       if (!nextUser) {
@@ -195,15 +219,19 @@ export default function App() {
   };
 
   const handleDownloadPdf = async (intern: InternRecord) => {
-    const resolved = resolveOfferForIntern(template, intern);
-    downloadOfferPdf(resolved);
-    pushToast(`Downloaded PDF for ${intern.name}`, 'success');
-    if (user && intern.id) {
-      try {
-        await recordPdfDownload(user.uid, intern);
-      } catch (err) {
-        setDbError(getFriendlyFirebaseError(err));
+    try {
+      const resolved = resolveOfferForIntern(template, intern);
+      await downloadOfferPdf(resolved);
+      pushToast(`Downloaded PDF for ${intern.name}`, 'success');
+      if (user && intern.id) {
+        try {
+          await recordPdfDownload(user.uid, intern);
+        } catch (err) {
+          setDbError(getFriendlyFirebaseError(err));
+        }
       }
+    } catch {
+      pushToast('Failed to generate PDF offer letter.', 'error');
     }
   };
 
@@ -220,7 +248,7 @@ export default function App() {
           `Exported ${list.length} offer letters as ZIP (${zipName})`
         );
       }
-    } catch (err) {
+    } catch {
       pushToast('Failed to generate ZIP archive.', 'error');
     }
   };
@@ -241,7 +269,10 @@ export default function App() {
     if (!user || list.length === 0) return;
     try {
       await markInternsSent(user.uid, list);
-      pushToast(`Marked ${list.length} offer letter${list.length === 1 ? '' : 's'} as sent`, 'success');
+      pushToast(
+        `Marked ${list.length} offer letter${list.length === 1 ? '' : 's'} as sent`,
+        'success'
+      );
     } catch (err) {
       const msg = getFriendlyFirebaseError(err);
       setDbError(msg);
@@ -315,22 +346,23 @@ export default function App() {
 
   const pendingCount = interns.filter((i) => i.status !== 'sent').length;
 
-  const navItems: Array<{ id: AppView; label: string; icon: React.ReactNode; count?: number }> = [
-    { id: 'interns', label: 'Interns', icon: <Users className="w-4 h-4" />, count: interns.length },
-    { id: 'builder', label: 'Letter Builder', icon: <FileText className="w-4 h-4" /> },
+  const navItems: Array<{ id: AppView; label: string; shortLabel: string; icon: React.ReactNode; count?: number }> = [
+    { id: 'interns', label: 'Interns', shortLabel: 'Interns', icon: <Users className="w-4 h-4" />, count: interns.length },
+    { id: 'builder', label: 'Letter Builder', shortLabel: 'Letter', icon: <FileText className="w-4 h-4" /> },
     {
       id: 'dispatch',
       label: 'Dispatch Queue',
+      shortLabel: 'Send',
       icon: <Send className="w-4 h-4" />,
       count: pendingCount > 0 ? pendingCount : undefined,
     },
-    { id: 'activity', label: 'Activity', icon: <History className="w-4 h-4" /> },
+    { id: 'activity', label: 'Activity', shortLabel: 'Activity', icon: <History className="w-4 h-4" /> },
   ];
 
   const viewTitles: Record<AppView, { title: string; subtitle: string }> = {
     interns: {
       title: 'Interns',
-      subtitle: 'Add names and emails, download PDFs, and track offer status.',
+      subtitle: 'Add names and emails, download SarlaYash PDFs, and track offer status.',
     },
     builder: {
       title: 'Letter Builder',
@@ -348,8 +380,14 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
-        <div className="text-[14px] text-[#64748B]">Loading workspace…</div>
+      <div className="min-h-screen bg-[#08080A] flex flex-col items-center justify-center p-6">
+        <img
+          src={OFFICIAL_BANNER_URL}
+          alt="SarlaYash Learning Solutions LLP"
+          referrerPolicy="no-referrer"
+          className="w-full max-w-md h-auto mb-5"
+        />
+        <div className="text-[13.5px] text-[#CBD5E1]">Loading OfferDesk…</div>
       </div>
     );
   }
@@ -362,6 +400,7 @@ export default function App() {
           isSigningIn={isSigningIn}
           error={authError}
         />
+        <OfflineIndicator />
       </ErrorBoundary>
     );
   }
@@ -370,11 +409,22 @@ export default function App() {
     <ErrorBoundary>
       <div className="min-h-screen bg-[#F8FAFC] flex">
         {/* Desktop Sidebar */}
-        <aside className="hidden lg:flex lg:flex-col w-[248px] bg-white border-r border-[#E2E8F0] fixed inset-y-0 left-0 z-30 no-print">
-          <div className="h-16 px-6 flex items-center border-b border-[#E2E8F0]">
-            <span className="text-[18px] font-bold tracking-tight text-[#0F172A] font-display whitespace-nowrap">
+        <aside className="hidden lg:flex lg:flex-col w-[256px] bg-white border-r border-[#E2E8F0] fixed inset-y-0 left-0 z-30 no-print">
+          {/* Official SarlaYash banner strip in sidebar */}
+          <div className="bg-[#08080A] border-b-[2px] border-[#CAA040]">
+            <img
+              src={OFFICIAL_BANNER_URL}
+              alt="SarlaYash Learning Solutions LLP"
+              referrerPolicy="no-referrer"
+              className="w-full h-auto block object-cover"
+              style={{ aspectRatio: '1247 / 333' }}
+            />
+          </div>
+          <div className="h-12 px-5 flex items-center justify-between border-b border-[#E2E8F0]">
+            <span className="text-[15.5px] font-bold tracking-tight text-[#0F172A] font-display whitespace-nowrap">
               OfferDesk
             </span>
+            <span className="text-[11px] font-mono text-[#64748B]">2027</span>
           </div>
 
           <nav className="flex-1 p-3 space-y-1">
@@ -405,9 +455,10 @@ export default function App() {
             })}
           </nav>
 
-          {/* Signed-in admin account footer */}
-          <div className="p-4 border-t border-[#E2E8F0]">
-            <div className="flex items-center gap-2.5 mb-3">
+          {/* Install app + Admin account footer */}
+          <div className="p-4 border-t border-[#E2E8F0] space-y-3">
+            <PWAInstallButton variant="sidebar" />
+            <div className="flex items-center gap-2.5">
               {user.photoURL ? (
                 <img
                   src={user.photoURL}
@@ -417,14 +468,14 @@ export default function App() {
                 />
               ) : (
                 <div className="w-8 h-8 rounded-full bg-[#0F172A] text-white flex items-center justify-center text-[12px] font-semibold shrink-0">
-                  {(user.displayName || user.email || 'A').charAt(0).toUpperCase()}
+                  {(user.displayName || user.email || 'K').charAt(0).toUpperCase()}
                 </div>
               )}
               <div className="min-w-0">
                 <div className="text-[12.5px] font-semibold text-[#0F172A] truncate">
                   {user.displayName || 'Administrator'}
                 </div>
-                <div className="text-[11.5px] text-[#64748B] truncate">{user.email}</div>
+                <div className="text-[11px] text-[#64748B] truncate">{user.email}</div>
               </div>
             </div>
             <button
@@ -438,18 +489,27 @@ export default function App() {
           </div>
         </aside>
 
-        {/* Mobile Nav Drawer */}
+        {/* Mobile Slide-Over Menu */}
         {mobileNavOpen && (
           <div
-            className="fixed inset-0 z-40 lg:hidden bg-[#0F172A]/40 no-print"
+            className="fixed inset-0 z-40 lg:hidden bg-[#0F172A]/45 no-print"
             onClick={() => setMobileNavOpen(false)}
           >
             <aside
-              className="w-[260px] h-full bg-white border-r border-[#E2E8F0] flex flex-col"
+              className="w-[270px] h-full bg-white border-r border-[#E2E8F0] flex flex-col"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="h-16 px-5 flex items-center justify-between border-b border-[#E2E8F0]">
-                <span className="text-[17px] font-bold text-[#0F172A] font-display">OfferDesk</span>
+              <div className="bg-[#08080A] border-b-[2px] border-[#CAA040]">
+                <img
+                  src={OFFICIAL_BANNER_URL}
+                  alt="SarlaYash Learning Solutions LLP"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-auto block object-cover"
+                  style={{ aspectRatio: '1247 / 333' }}
+                />
+              </div>
+              <div className="h-12 px-4 flex items-center justify-between border-b border-[#E2E8F0]">
+                <span className="text-[15.5px] font-bold text-[#0F172A] font-display">OfferDesk</span>
                 <button
                   type="button"
                   onClick={() => setMobileNavOpen(false)}
@@ -469,9 +529,7 @@ export default function App() {
                       setMobileNavOpen(false);
                     }}
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-md text-[14px] font-medium cursor-pointer ${
-                      view === item.id
-                        ? 'bg-[#F1F5F9] text-[#0F172A]'
-                        : 'text-[#475569]'
+                      view === item.id ? 'bg-[#F1F5F9] text-[#0F172A]' : 'text-[#475569]'
                     }`}
                   >
                     <span className="flex items-center gap-2.5">
@@ -486,14 +544,15 @@ export default function App() {
                   </button>
                 ))}
               </nav>
-              <div className="p-4 border-t border-[#E2E8F0]">
-                <div className="text-[12.5px] font-medium text-[#0F172A] truncate">
-                  {user.displayName || user.email}
+              <div className="p-4 border-t border-[#E2E8F0] space-y-3">
+                <PWAInstallButton variant="sidebar" />
+                <div className="text-[12px] font-medium text-[#0F172A] truncate">
+                  {user.email}
                 </div>
                 <button
                   type="button"
                   onClick={handleSignOut}
-                  className="mt-3 w-full py-2 text-[13px] font-medium text-[#475569] border border-[#CBD5E1] rounded-md cursor-pointer"
+                  className="w-full py-2 text-[13px] font-medium text-[#475569] border border-[#CBD5E1] rounded-md cursor-pointer"
                 >
                   Sign out
                 </button>
@@ -503,25 +562,26 @@ export default function App() {
         )}
 
         {/* Main Content */}
-        <div className="flex-1 lg:pl-[248px] flex flex-col min-w-0">
-          <header className="h-16 bg-white border-b border-[#E2E8F0] px-5 lg:px-8 flex items-center justify-between gap-4 sticky top-0 z-20 no-print">
-            <div className="flex items-center gap-3 min-w-0">
+        <div className="flex-1 lg:pl-[256px] flex flex-col min-w-0">
+          <header className="h-16 bg-white border-b border-[#E2E8F0] px-4 lg:px-8 flex items-center justify-between gap-3 sticky top-0 z-20 no-print">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(true)}
-                className="lg:hidden p-1.5 -ml-1.5 text-[#334155] rounded-md hover:bg-[#F1F5F9] cursor-pointer"
+                className="lg:hidden p-1.5 -ml-1 text-[#334155] rounded-md hover:bg-[#F1F5F9] cursor-pointer"
                 aria-label="Open menu"
               >
                 <Menu className="w-5 h-5" />
               </button>
-              <div className="min-w-0">
-                <h1 className="text-[17px] font-bold text-[#0F172A] truncate">
-                  {viewTitles[view].title}
-                </h1>
-              </div>
+              <h1 className="text-[17px] font-bold text-[#0F172A] truncate">
+                {viewTitles[view].title}
+              </h1>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              <div className="hidden sm:block lg:hidden">
+                <PWAInstallButton variant="header" />
+              </div>
               {view !== 'builder' && (
                 <button
                   type="button"
@@ -535,16 +595,27 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setView('dispatch')}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-[12.5px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-[12.5px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  Send Offers{pendingCount > 0 ? ` (${pendingCount})` : ''}
+                  <span>Send{pendingCount > 0 ? ` (${pendingCount})` : ''}</span>
                 </button>
               )}
             </div>
           </header>
 
-          <main className="flex-1 w-full max-w-[1320px] mx-auto px-5 lg:px-8 py-6 no-print">
+          {/* Compact mobile banner above workspace */}
+          <div className="lg:hidden w-full bg-[#08080A] border-b-[2px] border-[#CAA040] no-print">
+            <img
+              src={OFFICIAL_BANNER_URL}
+              alt="SarlaYash Learning Solutions LLP"
+              referrerPolicy="no-referrer"
+              className="w-full h-auto block object-cover"
+              style={{ aspectRatio: '1247 / 333' }}
+            />
+          </div>
+
+          <main className="flex-1 w-full max-w-[1320px] mx-auto px-4 lg:px-8 py-5 lg:py-6 pb-24 lg:pb-8 no-print">
             {dbError && (
               <div
                 role="alert"
@@ -610,6 +681,37 @@ export default function App() {
           </main>
         </div>
 
+        {/* Mobile Bottom Thumb Navigation Bar (Native App Feel) */}
+        <nav
+          aria-label="Mobile navigation"
+          className="lg:hidden fixed inset-x-0 bottom-0 z-30 bg-white border-t border-[#E2E8F0] grid grid-cols-4 no-print"
+          style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+        >
+          {navItems.map((item) => {
+            const active = view === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setView(item.id)}
+                className={`h-[56px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                  active ? 'text-[#0F172A]' : 'text-[#64748B]'
+                }`}
+              >
+                <span className="relative">
+                  {item.icon}
+                  {item.count !== undefined && item.count > 0 && item.id === 'dispatch' && (
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#7F1D1D] text-white text-[9.5px] font-mono tabular-nums flex items-center justify-center">
+                      {item.count > 99 ? '99' : item.count}
+                    </span>
+                  )}
+                </span>
+                <span>{item.shortLabel}</span>
+              </button>
+            );
+          })}
+        </nav>
+
         {/* Modals & Drawers */}
         <BulkAddModal
           open={bulkModalOpen}
@@ -641,16 +743,20 @@ export default function App() {
               ? `This will permanently delete the offer record ${deleteTargets[0].offerRef} (${deleteTargets[0].email}) from your workspace.`
               : `This will permanently delete ${deleteTargets.length} selected intern offer records from your workspace. This action cannot be undone.`
           }
-          confirmLabel={deleteTargets.length === 1 ? 'Remove Intern' : `Remove ${deleteTargets.length} Interns`}
+          confirmLabel={
+            deleteTargets.length === 1 ? 'Remove Intern' : `Remove ${deleteTargets.length} Interns`
+          }
           variant="danger"
           busy={deleting}
           onConfirm={handleConfirmDelete}
           onCancel={() => setDeleteTargets([])}
         />
 
+        <OfflineIndicator />
+
         {/* Toasts */}
         <div
-          className="fixed bottom-5 right-5 z-[60] flex flex-col gap-2 pointer-events-none no-print"
+          className="fixed bottom-20 lg:bottom-5 right-4 lg:right-5 z-[60] flex flex-col gap-2 pointer-events-none no-print"
           aria-live="polite"
         >
           {toasts.map((toast) => (

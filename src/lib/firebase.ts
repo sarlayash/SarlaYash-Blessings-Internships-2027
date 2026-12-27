@@ -8,6 +8,17 @@ import {
 } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 
+// Fixed authorized administrator email (enforced in both UI and firestore.rules)
+export const ADMIN_EMAIL = 'kapilnarula27july@gmail.com';
+
+export function isAuthorizedAdmin(user: User | null | undefined): boolean {
+  if (!user || !user.email) return false;
+  return (
+    user.email.trim().toLowerCase() === ADMIN_EMAIL &&
+    user.emailVerified !== false
+  );
+}
+
 // User-provided Firebase client configuration
 export const firebaseConfig = {
   apiKey: 'AIzaSyD4Ji_owu1t4lbXNsF6GEiruGYDF1zsX0U',
@@ -25,10 +36,20 @@ export const db = getFirestore(app);
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({
   prompt: 'select_account',
+  login_hint: ADMIN_EMAIL,
 });
 
 export async function signInWithGoogle(): Promise<User> {
   const result = await signInWithPopup(auth, googleProvider);
+  if (!isAuthorizedAdmin(result.user)) {
+    const attempted = result.user.email || 'this account';
+    await signOut(auth);
+    const err = new Error(
+      `Access denied for ${attempted}. Admin access is locked exclusively to ${ADMIN_EMAIL}.`
+    ) as Error & { code?: string };
+    err.code = 'auth/unauthorized-admin';
+    throw err;
+  }
   return result.user;
 }
 
@@ -79,6 +100,9 @@ export function getFriendlyFirebaseError(error: unknown): string {
   const code = (error as { code?: string })?.code || '';
   const message = error instanceof Error ? error.message : String(error);
 
+  if (code === 'auth/unauthorized-admin') {
+    return message;
+  }
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
     return 'Sign-in was cancelled before completing.';
   }

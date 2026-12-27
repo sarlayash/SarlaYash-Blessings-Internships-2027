@@ -1,27 +1,30 @@
 rules_version = '2';
 
-// Reference Firestore security rules for your Firebase project (sarlayash-mission-day-2).
-// Apply these in Firebase Console -> Firestore Database -> Rules.
+// Hardened Firestore security rules for your Firebase project (sarlayash-mission-day-2).
+// Locks all reads and writes exclusively to the fixed admin email.
+// Apply in Firebase Console -> Firestore Database -> Rules.
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isSignedIn() {
-      return request.auth != null;
+    function isFixedAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == 'kapilnarula27july@gmail.com';
     }
 
-    function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
+    function isAdminOwner(userId) {
+      return isFixedAdmin() && request.auth.uid == userId;
     }
 
     match /users/{userId}/settings/{docId} {
-      allow read, write: if isOwner(userId);
+      allow read, write: if isAdminOwner(userId);
     }
 
     match /users/{userId}/interns/{internId} {
-      allow read, write: if isOwner(userId);
+      allow read, write: if isAdminOwner(userId);
     }
 
     match /users/{userId}/activity/{activityId} {
-      allow read, write: if isOwner(userId);
+      allow read, write: if isAdminOwner(userId);
     }
 
     // Default deny for everything else
