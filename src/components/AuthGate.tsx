@@ -112,7 +112,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             {/* Public Apply CTA */}
             <div className="flex flex-wrap items-center gap-3">
               <a
-                href="mailto:namaste@sarlayash.com?subject=Application%20—%20SarlaYash%20Blessings%20Internships%202027"
+                href="mailto:namaste@sarlayash.com?subject=Application%20-%20SarlaYash%20Blessings%20Internships%202027"
                 className="inline-flex items-center gap-2 px-5 py-2.5 text-[13.5px] font-medium text-white bg-[#7F1D1D] rounded-md hover:bg-[#991B1B] transition-colors whitespace-nowrap shrink-0"
               >
                 <Mail className="w-4 h-4" />
@@ -190,7 +190,25 @@ export const AuthGate: React.FC<AuthGateProps> = ({
       <footer className="border-t border-[#E2E8F0] bg-white px-5 lg:px-12 py-5">
         <div className="max-w-[1280px] mx-auto flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-[#64748B]">
           <span>SarlaYash Learning Solutions LLP · Legacy of Values. Future of Learning.</span>
-          <span>Powered By Kapil · namaste@sarlayash.com</span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>Powered By Kapil</span>
+            <span aria-hidden="true">·</span>
+            <a
+              href="mailto:namaste@sarlayash.com"
+              className="hover:text-[#0F172A] transition-colors"
+            >
+              namaste@sarlayash.com
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="https://github.com/sarlayash/SarlaYash-Blessings-Internships-2027"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-[#0F172A] transition-colors"
+            >
+              GitHub
+            </a>
+          </div>
         </div>
       </footer>
     </div>
