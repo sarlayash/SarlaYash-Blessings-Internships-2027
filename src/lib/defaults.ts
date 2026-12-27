@@ -243,8 +243,12 @@ export function buildMailtoHref(offer: ResolvedOffer): string {
   return `mailto:${encodeURIComponent(offer.email)}?${params.toString().replace(/\+/g, '%20')}`;
 }
 
-export function buildGmailComposeHref(offer: ResolvedOffer): string {
+export function buildGmailComposeHref(
+  offer: ResolvedOffer,
+  fromEmail: string = 'kapilnarula27july@gmail.com'
+): string {
   const params = new URLSearchParams();
+  params.set('authuser', fromEmail);
   params.set('view', 'cm');
   params.set('fs', '1');
   params.set('to', offer.email);
