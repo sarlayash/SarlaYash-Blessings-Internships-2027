@@ -69,6 +69,7 @@ export default function App() {
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
   const [dbError, setDbError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
 
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
   const [activeInternId, setActiveInternId] = useState<string | null>(null);
@@ -105,6 +106,9 @@ export default function App() {
 
       setUser(nextUser);
       setAuthReady(true);
+      if (nextUser && window.location.hash === '#admin-login') {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
       if (!nextUser) {
         setInterns([]);
         setActivity([]);
@@ -159,7 +163,7 @@ export default function App() {
       unsubInterns();
       unsubActivity();
     };
-  }, [authReady, user?.uid]);
+  }, [authReady, user?.uid, retryNonce]);
 
   const handleSignIn = async () => {
     setIsSigningIn(true);
@@ -619,11 +623,30 @@ export default function App() {
             {dbError && (
               <div
                 role="alert"
-                className="mb-5 px-4 py-3.5 bg-[#FEF2F2] border border-[#FECACA] rounded-lg flex items-start justify-between gap-4 text-[13px] text-[#991B1B]"
+                className="mb-5 px-4 py-3.5 bg-[#FEF2F2] border border-[#FECACA] rounded-lg flex flex-wrap items-start justify-between gap-3 text-[13px] text-[#991B1B]"
               >
-                <div className="flex items-start gap-2.5">
+                <div className="flex items-start gap-2.5 flex-1 min-w-[240px]">
                   <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-                  <span className="leading-relaxed">{dbError}</span>
+                  <div className="space-y-2">
+                    <p className="leading-relaxed">{dbError}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a
+                        href="https://console.firebase.google.com/project/sarlayash-mission-day-2/firestore/databases/-default-/rules"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center px-3 py-1.5 text-[12px] font-medium text-white bg-[#991B1B] rounded hover:bg-[#7F1D1D] transition-colors"
+                      >
+                        Open Firebase Rules
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setRetryNonce((n) => n + 1)}
+                        className="inline-flex items-center px-3 py-1.5 text-[12px] font-medium text-[#991B1B] bg-white border border-[#FCA5A5] rounded hover:bg-[#FEF2F2] transition-colors cursor-pointer"
+                      >
+                        Retry Connection
+                      </button>
+                    </div>
+                  </div>
                 </div>
                 <button
                   type="button"

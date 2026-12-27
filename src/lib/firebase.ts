@@ -117,7 +117,7 @@ export function getFriendlyFirebaseError(error: unknown): string {
     return 'Google sign-in is not enabled yet in your Firebase project. Enable it under Firebase Console → Authentication → Sign-in method → Google.';
   }
   if (code === 'permission-denied' || message.toLowerCase().includes('missing or insufficient permissions')) {
-    return 'Firestore permissions denied. Apply the security rules from firestore.rules in your Firebase Console → Firestore Database → Rules.';
+    return 'Firestore permissions denied for project sarlayash-mission-day-2. Open Firebase Console → Firestore Database → Rules, paste the rules from firestore.rules, click Publish, then tap Retry.';
   }
   if (message.toLowerCase().includes('client is offline') || code === 'unavailable') {
     return 'Unable to reach Firestore. Ensure Cloud Firestore is created and enabled in your Firebase Console.';
