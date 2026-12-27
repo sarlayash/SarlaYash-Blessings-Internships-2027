@@ -17,6 +17,8 @@ import {
   formatShortDateTime,
   resolveOfferForIntern,
 } from '../lib/defaults';
+import { ADMIN_EMAIL } from '../lib/firebase';
+import { getOfferPdfFilename } from '../lib/pdfGenerator';
 import { InternRecord, OfferTemplate } from '../types';
 import { OfferLetterPreview } from './OfferLetterPreview';
 
@@ -92,7 +94,8 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
 
   const offer = resolveOfferForIntern(template, liveIntern);
   const mailtoHref = buildMailtoHref(offer);
-  const gmailHref = buildGmailComposeHref(offer);
+  const gmailHref = buildGmailComposeHref(offer, ADMIN_EMAIL);
+  const pdfFilename = getOfferPdfFilename(offer);
 
   const handleCopy = async (text: string, key: 'subject' | 'body' | 'email') => {
     try {
@@ -264,28 +267,37 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
                   </button>
 
                   <a
-                    href={mailtoHref}
-                    onClick={() => onEmailAction(intern, 'mailto')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <Mail className="w-4 h-4" />
-                    2. Open Mail App
-                  </a>
-
-                  <a
                     href={gmailHref}
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => onEmailAction(intern, 'gmail')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium text-[#1E3A8A] bg-white border border-[#BFDBFE] rounded-md hover:bg-[#EFF6FF] transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] transition-colors whitespace-nowrap shrink-0"
                   >
                     <ExternalLink className="w-4 h-4" />
-                    Compose in Gmail Web
+                    2. Send via Gmail
                   </a>
+
+                  <a
+                    href={mailtoHref}
+                    onClick={() => onEmailAction(intern, 'mailto')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Mail className="w-4 h-4" />
+                    Open Mail App
+                  </a>
+                </div>
+                <div className="text-[11.5px] font-mono text-[#64748B] mt-3">
+                  Attach: {pdfFilename}
                 </div>
               </div>
 
               <div className="bg-white border border-[#E2E8F0] rounded-lg divide-y divide-[#E2E8F0]">
+                <div className="px-5 py-3.5 flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="text-[11.5px] font-medium text-[#64748B]">From</div>
+                    <div className="text-[13.5px] font-mono text-[#0F172A] truncate">{ADMIN_EMAIL}</div>
+                  </div>
+                </div>
                 <div className="px-5 py-3.5 flex items-center justify-between gap-4">
                   <div className="min-w-0">
                     <div className="text-[11.5px] font-medium text-[#64748B]">To</div>

@@ -13,7 +13,6 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 import {
-  buildMailtoHref,
   EMAIL_REGEX,
   exportInternsCsv,
   formatShortDateTime,
@@ -34,7 +33,8 @@ interface InternsViewProps {
   onMarkSentBatch: (interns: InternRecord[]) => Promise<void>;
   onDeleteBatch: (interns: InternRecord[]) => void;
   onStartDispatch: () => void;
-  onEmailOpened: (intern: InternRecord) => void;
+  onSendIntern: (intern: InternRecord) => void;
+  onSendSelected: (interns: InternRecord[]) => void;
 }
 
 type StatusFilter = 'all' | InternStatus;
@@ -51,7 +51,8 @@ export const InternsView: React.FC<InternsViewProps> = ({
   onMarkSentBatch,
   onDeleteBatch,
   onStartDispatch,
-  onEmailOpened,
+  onSendIntern,
+  onSendSelected,
 }) => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -341,6 +342,14 @@ export const InternsView: React.FC<InternsViewProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                onClick={() => onSendSelected(selectedInterns)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-white bg-[#0F172A] rounded hover:bg-[#1E293B] cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Send className="w-3.5 h-3.5" />
+                Preview &amp; Send ({selectedInterns.length})
+              </button>
+              <button
+                type="button"
                 onClick={async () => {
                   await onMarkSentBatch(selectedInterns);
                   setSelectedIds(new Set());
@@ -424,7 +433,6 @@ export const InternsView: React.FC<InternsViewProps> = ({
               <tbody className="divide-y divide-[#F1F5F9] text-[13px]">
                 {filtered.map((intern) => {
                   const resolved = resolveOfferForIntern(template, intern);
-                  const mailtoHref = buildMailtoHref(resolved);
                   const statusText =
                     intern.status === 'sent'
                       ? 'Sent'
@@ -503,15 +511,15 @@ export const InternsView: React.FC<InternsViewProps> = ({
                           >
                             <Download className="w-4 h-4" />
                           </button>
-                          <a
-                            href={mailtoHref}
-                            onClick={() => onEmailOpened(intern)}
-                            className="p-1.5 text-[#475569] hover:text-[#1E3A8A] hover:bg-[#DBEAFE]/60 rounded transition-colors"
-                            title="Open pre-filled email draft"
-                            aria-label={`Email ${intern.name}`}
+                          <button
+                            type="button"
+                            onClick={() => onSendIntern(intern)}
+                            className="p-1.5 text-[#475569] hover:text-[#1E3A8A] hover:bg-[#DBEAFE]/60 rounded transition-colors cursor-pointer"
+                            title="Preview email & send via Gmail"
+                            aria-label={`Preview and send email to ${intern.name}`}
                           >
                             <Mail className="w-4 h-4" />
-                          </a>
+                          </button>
                           <button
                             type="button"
                             onClick={() => onDeleteBatch([intern])}
@@ -543,7 +551,7 @@ export const InternsView: React.FC<InternsViewProps> = ({
               className="inline-flex items-center gap-1.5 font-medium text-[#1E3A8A] hover:text-[#0F172A] cursor-pointer whitespace-nowrap shrink-0"
             >
               <Send className="w-3.5 h-3.5" />
-              Open Dispatch Queue
+              Preview &amp; Send All ({counts.total - counts.sent})
             </button>
           </div>
         )}

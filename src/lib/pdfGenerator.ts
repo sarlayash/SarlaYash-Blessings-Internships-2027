@@ -463,10 +463,14 @@ export function buildOfferPdfDoc(
   return pdf;
 }
 
+export function getOfferPdfFilename(offer: Pick<ResolvedOffer, 'name' | 'offerRef'>): string {
+  return `Offer_Letter_${sanitizeFilename(offer.name)}_${sanitizeFilename(offer.offerRef)}.pdf`;
+}
+
 export async function downloadOfferPdf(offer: ResolvedOffer): Promise<string> {
   const banner = await loadBannerDataUrl();
   const pdf = buildOfferPdfDoc(offer, banner);
-  const filename = `Offer_Letter_${sanitizeFilename(offer.name)}_${sanitizeFilename(offer.offerRef)}.pdf`;
+  const filename = getOfferPdfFilename(offer);
   pdf.save(filename);
   return filename;
 }

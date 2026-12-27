@@ -103,6 +103,7 @@ export default function App() {
   const [retryNonce, setRetryNonce] = useState(0);
 
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
+  const [dispatchFocusIds, setDispatchFocusIds] = useState<string[]>([]);
   const [activeInternId, setActiveInternId] = useState<string | null>(null);
   const [deleteTargets, setDeleteTargets] = useState<InternRecord[]>([]);
   const [deleting, setDeleting] = useState(false);
@@ -679,8 +680,16 @@ export default function App() {
   ) => {
     if (!user) return;
     if (channel === 'mailto' || channel === 'gmail') {
+      const openedAt = Date.now();
+      setInterns((prev) => {
+        const next = prev.map((row) =>
+          row.id === intern.id ? { ...row, emailOpenedAt: openedAt } : row
+        );
+        saveLocalInterns(user.uid, next);
+        return next;
+      });
       if (!usingLocalMode && !intern.id.startsWith('local_')) {
-        updateIntern(user.uid, intern.id, { emailOpenedAt: Date.now() }).catch(() => {});
+        updateIntern(user.uid, intern.id, { emailOpenedAt: openedAt }).catch(() => {});
         logActivity(
           user.uid,
           'email_opened',
@@ -695,7 +704,7 @@ export default function App() {
           { internName: intern.name, internEmail: intern.email, offerRef: intern.offerRef }
         );
       }
-      pushToast(`Email draft opened for ${intern.name} — attach the PDF before sending`);
+      pushToast(`Draft opened for ${intern.name} (${ADMIN_EMAIL}) — attach the PDF and click Send`);
     } else if (channel === 'copy_body') {
       pushToast(`Copied email body for ${intern.name}`, 'success');
     } else {
@@ -797,7 +806,10 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setView(item.id)}
+                  onClick={() => {
+                    if (item.id === 'dispatch') setDispatchFocusIds([]);
+                    setView(item.id);
+                  }}
                   className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-md text-[13.5px] font-medium transition-colors cursor-pointer ${
                     active
                       ? 'bg-[#F1F5F9] text-[#0F172A]'
@@ -887,6 +899,7 @@ export default function App() {
                     key={item.id}
                     type="button"
                     onClick={() => {
+                      if (item.id === 'dispatch') setDispatchFocusIds([]);
                       setView(item.id);
                       setMobileNavOpen(false);
                     }}
@@ -956,7 +969,10 @@ export default function App() {
               {view !== 'dispatch' && (
                 <button
                   type="button"
-                  onClick={() => setView('dispatch')}
+                  onClick={() => {
+                    setDispatchFocusIds([]);
+                    setView('dispatch');
+                  }}
                   className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-[12.5px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Send className="w-3.5 h-3.5" />
@@ -1059,8 +1075,18 @@ export default function App() {
                 onDownloadZip={handleDownloadZip}
                 onMarkSentBatch={handleMarkSentBatch}
                 onDeleteBatch={(list) => setDeleteTargets(list)}
-                onStartDispatch={() => setView('dispatch')}
-                onEmailOpened={(intern) => handleEmailAction(intern, 'mailto')}
+                onStartDispatch={() => {
+                  setDispatchFocusIds([]);
+                  setView('dispatch');
+                }}
+                onSendIntern={(intern) => {
+                  setDispatchFocusIds([intern.id]);
+                  setView('dispatch');
+                }}
+                onSendSelected={(list) => {
+                  setDispatchFocusIds(list.map((i) => i.id));
+                  setView('dispatch');
+                }}
               />
             )}
 
@@ -1077,10 +1103,17 @@ export default function App() {
               <DispatchView
                 interns={interns}
                 template={template}
+                focusedIds={dispatchFocusIds}
+                onClearFocus={() => setDispatchFocusIds([])}
                 onDownloadPdf={handleDownloadPdf}
+                onDownloadZip={handleDownloadZip}
                 onMarkSent={handleMarkSent}
+                onMarkSentBatch={handleMarkSentBatch}
                 onEmailAction={handleEmailAction}
-                onGoToInterns={() => setView('interns')}
+                onGoToInterns={() => {
+                  setDispatchFocusIds([]);
+                  setView('interns');
+                }}
               />
             )}
 
@@ -1102,7 +1135,10 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setView(item.id)}
+                onClick={() => {
+                  if (item.id === 'dispatch') setDispatchFocusIds([]);
+                  setView(item.id);
+                }}
                 className={`h-[56px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
                   active ? 'text-[#0F172A]' : 'text-[#64748B]'
                 }`}
