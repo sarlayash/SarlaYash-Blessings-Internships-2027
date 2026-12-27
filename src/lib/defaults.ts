@@ -316,14 +316,20 @@ export function parseBulkInterns(rawText: string, existingEmails: Set<string>): 
         .filter(Boolean);
 
       if (parts.length >= 2) {
+        const isSerialCol = (val: string) => /^\d+\.?$/.test(val.trim());
+        const isMissingEmail = (val: string) =>
+          /^(not\s*provided|n\/?a|none|nil|null|missing|tbd|-+|—+)$/i.test(val.trim());
+
         const emailIdx = parts.findIndex((p) => p.includes('@'));
         if (emailIdx !== -1) {
           email = parts[emailIdx].toLowerCase();
-          const nameParts = parts.filter((_, i) => i !== emailIdx);
+          const nameParts = parts.filter((p, i) => i !== emailIdx && !isSerialCol(p));
           name = nameParts[0] || inferNameFromEmail(email);
         } else {
-          name = parts[0];
-          email = parts[1].toLowerCase();
+          const nonSerialParts = parts.filter((p) => !isSerialCol(p));
+          name = nonSerialParts[0] || parts[0];
+          const candidateEmail = nonSerialParts[1] || '';
+          email = isMissingEmail(candidateEmail) ? '' : candidateEmail.toLowerCase();
         }
       } else {
         // Fallback: try "Name - email" or extract email token anywhere in the line
