@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import {
+  AlertTriangle,
+  Check,
+  CloudUpload,
+  Copy,
   FileText,
   History,
   LogOut,
@@ -8,7 +12,6 @@ import {
   Send,
   Users,
   X,
-  AlertTriangle,
 } from 'lucide-react';
 import { ActivityView } from './components/ActivityView';
 import { AuthGate } from './components/AuthGate';
@@ -21,15 +24,31 @@ import { InternDetailDrawer } from './components/InternDetailDrawer';
 import { InternsView } from './components/InternsView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
-import { createDefaultTemplate, resolveOfferForIntern } from './lib/defaults';
+import {
+  createDefaultTemplate,
+  formatOfferRef,
+  getTodayIso,
+  resolveOfferForIntern,
+  titleCaseName,
+} from './lib/defaults';
 import {
   ADMIN_EMAIL,
   auth,
   getFriendlyFirebaseError,
   isAuthorizedAdmin,
+  isPermissionOrOfflineError,
+  RECOMMENDED_FIRESTORE_RULES,
   signInWithGoogle,
   signOutAdmin,
 } from './lib/firebase';
+import {
+  loadLocalActivity,
+  loadLocalInterns,
+  loadLocalTemplate,
+  saveLocalActivity,
+  saveLocalInterns,
+  saveLocalTemplate,
+} from './lib/localCache';
 import {
   downloadBulkOfferZip,
   downloadOfferPdf,
@@ -45,9 +64,16 @@ import {
   saveTemplate,
   subscribeActivity,
   subscribeInterns,
+  syncLocalInternsToCloud,
   updateIntern,
 } from './lib/storage';
-import { ActivityEntry, AppView, InternRecord, OfferTemplate } from './types';
+import {
+  ActivityAction,
+  ActivityEntry,
+  AppView,
+  InternRecord,
+  OfferTemplate,
+} from './types';
 
 interface ToastMessage {
   id: number;
@@ -64,11 +90,16 @@ export default function App() {
   const [view, setView] = useState<AppView>('interns');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  const [template, setTemplate] = useState<OfferTemplate>(() => createDefaultTemplate());
+  const [template, setTemplate] = useState<OfferTemplate>(() =>
+    createDefaultTemplate('Kapil Narula', 'namaste@sarlayash.com')
+  );
   const [interns, setInterns] = useState<InternRecord[]>([]);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
   const [dbError, setDbError] = useState<string | null>(null);
+  const [usingLocalMode, setUsingLocalMode] = useState(false);
+  const [syncingLocal, setSyncingLocal] = useState(false);
+  const [rulesCopied, setRulesCopied] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
 
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
@@ -86,6 +117,38 @@ export default function App() {
     }, 3400);
   };
 
+  const appendLocalActivity = (
+    uid: string,
+    action: ActivityAction,
+    summary: string,
+    meta?: { internName?: string; internEmail?: string; offerRef?: string }
+  ) => {
+    const entry: ActivityEntry = {
+      id: `local_act_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      action,
+      summary,
+      ...meta,
+      createdAt: Date.now(),
+    };
+    setActivity((prev) => {
+      const next = [entry, ...prev].slice(0, 120);
+      saveLocalActivity(uid, next);
+      return next;
+    });
+  };
+
+  const activateLocalFallback = (uid: string, err: unknown, adminName?: string | null, adminEmail?: string | null) => {
+    setUsingLocalMode(true);
+    setDbError(getFriendlyFirebaseError(err));
+    const cachedTemplate = loadLocalTemplate(uid) || createDefaultTemplate(adminName, adminEmail);
+    const cachedInterns = loadLocalInterns(uid);
+    const cachedActivity = loadLocalActivity(uid);
+    setTemplate(cachedTemplate);
+    setInterns(cachedInterns);
+    setActivity(cachedActivity);
+    setDataLoading(false);
+  };
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
       if (nextUser && !isAuthorizedAdmin(nextUser)) {
@@ -96,6 +159,7 @@ export default function App() {
         setActivity([]);
         setActiveInternId(null);
         setDbError(null);
+        setUsingLocalMode(false);
         setDataLoading(false);
         setAuthError(
           `Access denied for ${attempted}. Admin access is locked exclusively to ${ADMIN_EMAIL}.`
@@ -114,6 +178,7 @@ export default function App() {
         setActivity([]);
         setActiveInternId(null);
         setDbError(null);
+        setUsingLocalMode(false);
         setDataLoading(false);
       }
     });
@@ -125,36 +190,66 @@ export default function App() {
     let active = true;
     setDataLoading(true);
     setDbError(null);
+    setUsingLocalMode(false);
+
+    // Hydrate cached data immediately if present while connecting to Firestore
+    const cachedT = loadLocalTemplate(user.uid);
+    const cachedI = loadLocalInterns(user.uid);
+    if (cachedT) setTemplate(cachedT);
+    if (cachedI.length > 0) setInterns(cachedI);
 
     loadOrCreateTemplate(user.uid, user.displayName, user.email)
       .then((loaded) => {
-        if (active) setTemplate(loaded);
+        if (!active) return;
+        setTemplate(loaded);
+        saveLocalTemplate(user.uid, loaded);
+        setUsingLocalMode(false);
+        setDbError(null);
       })
       .catch((err) => {
-        if (active) setDbError(getFriendlyFirebaseError(err));
+        if (!active) return;
+        if (isPermissionOrOfflineError(err)) {
+          activateLocalFallback(user.uid, err, user.displayName, user.email);
+        } else {
+          setDbError(getFriendlyFirebaseError(err));
+        }
       });
 
     const unsubInterns = subscribeInterns(
       user.uid,
       (rows) => {
         if (!active) return;
-        setInterns(rows);
+        const cloudEmails = new Set(rows.map((r) => r.email.trim().toLowerCase()));
+        const unsyncedLocal = loadLocalInterns(user.uid).filter(
+          (r) => r.id.startsWith('local_') && !cloudEmails.has(r.email.trim().toLowerCase())
+        );
+        const merged = unsyncedLocal.length > 0 ? [...unsyncedLocal, ...rows] : rows;
+        setInterns(merged);
+        saveLocalInterns(user.uid, merged);
+        setUsingLocalMode(false);
+        setDbError(null);
         setDataLoading(false);
       },
       (err) => {
         if (!active) return;
-        setDbError(getFriendlyFirebaseError(err));
-        setDataLoading(false);
+        if (isPermissionOrOfflineError(err)) {
+          activateLocalFallback(user.uid, err, user.displayName, user.email);
+        } else {
+          setDbError(getFriendlyFirebaseError(err));
+          setDataLoading(false);
+        }
       }
     );
 
     const unsubActivity = subscribeActivity(
       user.uid,
       (rows) => {
-        if (active) setActivity(rows);
+        if (!active) return;
+        setActivity(rows);
+        saveLocalActivity(user.uid, rows);
       },
       () => {
-        // Primary error banner is handled by template/interns listeners
+        // Primary state handled by template/interns listeners
       }
     );
 
@@ -164,6 +259,50 @@ export default function App() {
       unsubActivity();
     };
   }, [authReady, user?.uid, retryNonce]);
+
+  const handleCopyRules = async () => {
+    try {
+      await navigator.clipboard.writeText(RECOMMENDED_FIRESTORE_RULES);
+      setRulesCopied(true);
+      pushToast('Copied Firestore rules to clipboard', 'success');
+      setTimeout(() => setRulesCopied(false), 2200);
+    } catch {
+      pushToast('Could not copy automatically — open firestore.rules in GitHub', 'error');
+    }
+  };
+
+  const handleSyncLocalToCloud = async () => {
+    if (!user || syncingLocal) return;
+    const localOnly = interns.filter((i) => i.id.startsWith('local_'));
+    if (localOnly.length === 0) return;
+    setSyncingLocal(true);
+    try {
+      const synced = await syncLocalInternsToCloud(user.uid, localOnly, template);
+      // Clear local_* copies immediately; Firestore snapshot will also arrive with cloud docs
+      const remaining = loadLocalInterns(user.uid).filter((r) => !r.id.startsWith('local_'));
+      saveLocalInterns(user.uid, [...synced, ...remaining]);
+      setInterns((prev) => {
+        const nonLocal = prev.filter((r) => !r.id.startsWith('local_'));
+        const existingIds = new Set(nonLocal.map((r) => r.id));
+        const added = synced.filter((r) => !existingIds.has(r.id));
+        return [...added, ...nonLocal];
+      });
+      pushToast(
+        `Synced ${synced.length} intern${synced.length === 1 ? '' : 's'} to Cloud Firestore`,
+        'success'
+      );
+    } catch (err) {
+      if (isPermissionOrOfflineError(err)) {
+        activateLocalFallback(user.uid, err, user.displayName, user.email);
+      } else {
+        const msg = getFriendlyFirebaseError(err);
+        setDbError(msg);
+        pushToast(msg, 'error');
+      }
+    } finally {
+      setSyncingLocal(false);
+    }
+  };
 
   const handleSignIn = async () => {
     setIsSigningIn(true);
@@ -183,42 +322,113 @@ export default function App() {
     setMobileNavOpen(false);
   };
 
+  const addLocally = (uid: string, entries: Array<{ name: string; email: string }>) => {
+    const baseTemplate = loadLocalTemplate(uid) || template;
+    const baseInterns = loadLocalInterns(uid);
+    const currentInterns = baseInterns.length >= interns.length ? baseInterns : interns;
+    const startSeq = Number(baseTemplate.nextSequence) || 1;
+    const now = Date.now();
+    const issueDate = getTodayIso();
+    const created: InternRecord[] = entries.map((entry, idx) => ({
+      id: `local_${now}_${idx}_${Math.random().toString(36).slice(2, 7)}`,
+      name: titleCaseName(entry.name).slice(0, 120),
+      email: entry.email.trim().toLowerCase().slice(0, 180),
+      offerRef: formatOfferRef(baseTemplate.offerPrefix, startSeq + idx),
+      status: 'ready',
+      issueDate,
+      downloadCount: 0,
+      createdAt: now + idx,
+      updatedAt: now + idx,
+    }));
+    const nextInterns = [...created, ...currentInterns];
+    const nextTemplate = { ...baseTemplate, nextSequence: startSeq + created.length, updatedAt: now };
+    setInterns(nextInterns);
+    setTemplate(nextTemplate);
+    saveLocalInterns(uid, nextInterns);
+    saveLocalTemplate(uid, nextTemplate);
+    appendLocalActivity(
+      uid,
+      created.length === 1 ? 'intern_added' : 'bulk_imported',
+      created.length === 1
+        ? `Added ${created[0].name} (${created[0].offerRef})`
+        : `Imported ${created.length} interns`,
+      created.length === 1
+        ? { internName: created[0].name, internEmail: created[0].email, offerRef: created[0].offerRef }
+        : undefined
+    );
+    return created;
+  };
+
   const handleQuickAdd = async (name: string, email: string) => {
     if (!user) return;
+    if (usingLocalMode) {
+      const created = addLocally(user.uid, [{ name, email }]);
+      pushToast(`Added ${created[0].name} (${created[0].offerRef}) — saved in browser`, 'success');
+      return;
+    }
     try {
       const created = await addInternsBatch(user.uid, [{ name, email }], template);
       setTemplate((prev) => ({ ...prev, nextSequence: prev.nextSequence + created.length }));
       pushToast(`Added ${created[0].name} (${created[0].offerRef})`, 'success');
     } catch (err) {
-      const msg = getFriendlyFirebaseError(err);
-      setDbError(msg);
-      pushToast(msg, 'error');
+      if (isPermissionOrOfflineError(err)) {
+        activateLocalFallback(user.uid, err, user.displayName, user.email);
+        const created = addLocally(user.uid, [{ name, email }]);
+        pushToast(`Added ${created[0].name} (saved in browser until rules are published)`, 'success');
+      } else {
+        const msg = getFriendlyFirebaseError(err);
+        setDbError(msg);
+        pushToast(msg, 'error');
+      }
     }
   };
 
   const handleBulkImport = async (entries: Array<{ name: string; email: string }>) => {
     if (!user) return;
+    if (usingLocalMode) {
+      const created = addLocally(user.uid, entries);
+      pushToast(`Imported ${created.length} interns (saved in browser)`, 'success');
+      return;
+    }
     try {
       const created = await addInternsBatch(user.uid, entries, template);
       setTemplate((prev) => ({ ...prev, nextSequence: prev.nextSequence + created.length }));
       pushToast(`Imported ${created.length} interns`, 'success');
     } catch (err) {
-      const msg = getFriendlyFirebaseError(err);
-      setDbError(msg);
-      pushToast(msg, 'error');
+      if (isPermissionOrOfflineError(err)) {
+        activateLocalFallback(user.uid, err, user.displayName, user.email);
+        const created = addLocally(user.uid, entries);
+        pushToast(`Imported ${created.length} interns (saved in browser)`, 'success');
+      } else {
+        const msg = getFriendlyFirebaseError(err);
+        setDbError(msg);
+        pushToast(msg, 'error');
+      }
     }
   };
 
   const handleSaveTemplate = async (nextTemplate: OfferTemplate) => {
     if (!user) return;
+    const stamped = { ...nextTemplate, updatedAt: Date.now() };
+    saveLocalTemplate(user.uid, stamped);
+    setTemplate(stamped);
+    if (usingLocalMode) {
+      appendLocalActivity(user.uid, 'template_updated', `Updated template for ${stamped.companyName}`);
+      pushToast('Template saved in this browser', 'success');
+      return;
+    }
     try {
-      await saveTemplate(user.uid, nextTemplate);
-      setTemplate(nextTemplate);
+      await saveTemplate(user.uid, stamped);
       pushToast('Offer letter template saved', 'success');
     } catch (err) {
-      const msg = getFriendlyFirebaseError(err);
-      setDbError(msg);
-      pushToast(msg, 'error');
+      if (isPermissionOrOfflineError(err)) {
+        activateLocalFallback(user.uid, err, user.displayName, user.email);
+        pushToast('Template saved in this browser until Firestore rules are published', 'success');
+      } else {
+        const msg = getFriendlyFirebaseError(err);
+        setDbError(msg);
+        pushToast(msg, 'error');
+      }
     }
   };
 
@@ -227,12 +437,40 @@ export default function App() {
       const resolved = resolveOfferForIntern(template, intern);
       await downloadOfferPdf(resolved);
       pushToast(`Downloaded PDF for ${intern.name}`, 'success');
-      if (user && intern.id) {
-        try {
-          await recordPdfDownload(user.uid, intern);
-        } catch (err) {
-          setDbError(getFriendlyFirebaseError(err));
-        }
+      if (!user || !intern.id) return;
+
+      const updateLocal = () => {
+        const now = Date.now();
+        setInterns((prev) => {
+          const next = prev.map((row) =>
+            row.id === intern.id
+              ? {
+                  ...row,
+                  downloadCount: (row.downloadCount || 0) + 1,
+                  downloadedAt: now,
+                  status: row.status === 'sent' ? ('sent' as const) : ('downloaded' as const),
+                  updatedAt: now,
+                }
+              : row
+          );
+          saveLocalInterns(user.uid, next);
+          return next;
+        });
+        appendLocalActivity(user.uid, 'pdf_downloaded', `Downloaded PDF offer letter for ${intern.name}`, {
+          internName: intern.name,
+          internEmail: intern.email,
+          offerRef: intern.offerRef,
+        });
+      };
+
+      if (usingLocalMode || intern.id.startsWith('local_')) {
+        updateLocal();
+        return;
+      }
+      try {
+        await recordPdfDownload(user.uid, intern);
+      } catch (err) {
+        if (isPermissionOrOfflineError(err)) updateLocal();
       }
     } catch {
       pushToast('Failed to generate PDF offer letter.', 'error');
@@ -245,42 +483,94 @@ export default function App() {
       const resolvedList = list.map((intern) => resolveOfferForIntern(template, intern));
       const zipName = await downloadBulkOfferZip(resolvedList, template.companyName);
       pushToast(`Exported ${zipName}`, 'success');
-      if (user) {
+      if (!user) return;
+      if (usingLocalMode) {
+        appendLocalActivity(user.uid, 'bulk_zip_downloaded', `Exported ${list.length} offer letters as ZIP`);
+      } else {
         await logActivity(
           user.uid,
           'bulk_zip_downloaded',
           `Exported ${list.length} offer letters as ZIP (${zipName})`
-        );
+        ).catch(() => {});
       }
     } catch {
       pushToast('Failed to generate ZIP archive.', 'error');
     }
   };
 
+  const applyMarkSentLocally = (uid: string, list: InternRecord[]) => {
+    const ids = new Set(list.map((i) => i.id));
+    const now = Date.now();
+    setInterns((prev) => {
+      const next = prev.map((row) =>
+        ids.has(row.id) ? { ...row, status: 'sent' as const, sentAt: now, updatedAt: now } : row
+      );
+      saveLocalInterns(uid, next);
+      return next;
+    });
+    appendLocalActivity(
+      uid,
+      'marked_sent',
+      list.length === 1 ? `Marked offer for ${list[0].name} as sent` : `Marked ${list.length} offer letters as sent`,
+      list.length === 1
+        ? { internName: list[0].name, internEmail: list[0].email, offerRef: list[0].offerRef }
+        : undefined
+    );
+  };
+
   const handleMarkSent = async (intern: InternRecord) => {
     if (!user) return;
+    if (usingLocalMode || intern.id.startsWith('local_')) {
+      applyMarkSentLocally(user.uid, [intern]);
+      pushToast(`Marked ${intern.name} as sent`, 'success');
+      return;
+    }
     try {
       await markInternsSent(user.uid, [intern]);
       pushToast(`Marked ${intern.name} as sent`, 'success');
     } catch (err) {
-      const msg = getFriendlyFirebaseError(err);
-      setDbError(msg);
-      pushToast(msg, 'error');
+      if (isPermissionOrOfflineError(err)) {
+        applyMarkSentLocally(user.uid, [intern]);
+        pushToast(`Marked ${intern.name} as sent (saved in browser)`, 'success');
+      } else {
+        const msg = getFriendlyFirebaseError(err);
+        setDbError(msg);
+        pushToast(msg, 'error');
+      }
     }
   };
 
   const handleMarkSentBatch = async (list: InternRecord[]) => {
     if (!user || list.length === 0) return;
+    if (usingLocalMode) {
+      applyMarkSentLocally(user.uid, list);
+      pushToast(`Marked ${list.length} offer letter${list.length === 1 ? '' : 's'} as sent`, 'success');
+      return;
+    }
+    const localList = list.filter((i) => i.id.startsWith('local_'));
+    const cloudList = list.filter((i) => !i.id.startsWith('local_'));
+    if (localList.length > 0) {
+      applyMarkSentLocally(user.uid, localList);
+    }
+    if (cloudList.length === 0) {
+      pushToast(`Marked ${localList.length} offer letter${localList.length === 1 ? '' : 's'} as sent`, 'success');
+      return;
+    }
     try {
-      await markInternsSent(user.uid, list);
+      await markInternsSent(user.uid, cloudList);
       pushToast(
         `Marked ${list.length} offer letter${list.length === 1 ? '' : 's'} as sent`,
         'success'
       );
     } catch (err) {
-      const msg = getFriendlyFirebaseError(err);
-      setDbError(msg);
-      pushToast(msg, 'error');
+      if (isPermissionOrOfflineError(err)) {
+        applyMarkSentLocally(user.uid, cloudList);
+        pushToast(`Marked ${list.length} as sent (saved in browser)`, 'success');
+      } else {
+        const msg = getFriendlyFirebaseError(err);
+        setDbError(msg);
+        pushToast(msg, 'error');
+      }
     }
   };
 
@@ -289,25 +579,80 @@ export default function App() {
     updates: Partial<Omit<InternRecord, 'id'>>
   ) => {
     if (!user) return;
+    const applyLocal = () => {
+      setInterns((prev) => {
+        const next = prev.map((row) =>
+          row.id === internId ? { ...row, ...updates, updatedAt: Date.now() } : row
+        );
+        saveLocalInterns(user.uid, next);
+        return next;
+      });
+    };
+    if (usingLocalMode || internId.startsWith('local_')) {
+      applyLocal();
+      pushToast('Intern details updated (saved in browser)', 'success');
+      return;
+    }
     try {
       await updateIntern(user.uid, internId, updates);
       pushToast('Intern details updated', 'success');
     } catch (err) {
-      const msg = getFriendlyFirebaseError(err);
-      setDbError(msg);
-      pushToast(msg, 'error');
+      if (isPermissionOrOfflineError(err)) {
+        applyLocal();
+        pushToast('Intern details updated (saved in browser)', 'success');
+      } else {
+        const msg = getFriendlyFirebaseError(err);
+        setDbError(msg);
+        pushToast(msg, 'error');
+      }
     }
   };
 
   const handleConfirmDelete = async () => {
     if (!user || deleteTargets.length === 0) return;
     setDeleting(true);
+    const ids = new Set(deleteTargets.map((i) => i.id));
+    const applyLocal = () => {
+      setInterns((prev) => {
+        const next = prev.filter((row) => !ids.has(row.id));
+        saveLocalInterns(user.uid, next);
+        return next;
+      });
+      if (activeInternId && ids.has(activeInternId)) setActiveInternId(null);
+      appendLocalActivity(
+        user.uid,
+        'intern_deleted',
+        deleteTargets.length === 1
+          ? `Removed ${deleteTargets[0].name} (${deleteTargets[0].offerRef})`
+          : `Removed ${deleteTargets.length} intern records`
+      );
+      setDeleteTargets([]);
+    };
+
     try {
-      const ids = new Set(deleteTargets.map((i) => i.id));
-      await deleteInternsBatch(user.uid, deleteTargets);
-      if (activeInternId && ids.has(activeInternId)) {
-        setActiveInternId(null);
+      if (usingLocalMode) {
+        applyLocal();
+        pushToast(
+          deleteTargets.length === 1
+            ? `Removed ${deleteTargets[0].name}`
+            : `Removed ${deleteTargets.length} interns`
+        );
+        return;
       }
+      const localTargets = deleteTargets.filter((i) => i.id.startsWith('local_'));
+      const cloudTargets = deleteTargets.filter((i) => !i.id.startsWith('local_'));
+      if (localTargets.length > 0) {
+        const localIds = new Set(localTargets.map((i) => i.id));
+        setInterns((prev) => {
+          const next = prev.filter((row) => !localIds.has(row.id));
+          saveLocalInterns(user.uid, next);
+          return next;
+        });
+      }
+      if (cloudTargets.length > 0) {
+        await deleteInternsBatch(user.uid, cloudTargets);
+      }
+      if (activeInternId && ids.has(activeInternId)) setActiveInternId(null);
       pushToast(
         deleteTargets.length === 1
           ? `Removed ${deleteTargets[0].name}`
@@ -315,9 +660,14 @@ export default function App() {
       );
       setDeleteTargets([]);
     } catch (err) {
-      const msg = getFriendlyFirebaseError(err);
-      setDbError(msg);
-      pushToast(msg, 'error');
+      if (isPermissionOrOfflineError(err)) {
+        applyLocal();
+        pushToast('Removed from browser list');
+      } else {
+        const msg = getFriendlyFirebaseError(err);
+        setDbError(msg);
+        pushToast(msg, 'error');
+      }
     } finally {
       setDeleting(false);
     }
@@ -329,13 +679,22 @@ export default function App() {
   ) => {
     if (!user) return;
     if (channel === 'mailto' || channel === 'gmail') {
-      updateIntern(user.uid, intern.id, { emailOpenedAt: Date.now() }).catch(() => {});
-      logActivity(
-        user.uid,
-        'email_opened',
-        `Opened ${channel === 'gmail' ? 'Gmail Web' : 'Mail app'} draft for ${intern.name}`,
-        { internName: intern.name, internEmail: intern.email, offerRef: intern.offerRef }
-      ).catch(() => {});
+      if (!usingLocalMode && !intern.id.startsWith('local_')) {
+        updateIntern(user.uid, intern.id, { emailOpenedAt: Date.now() }).catch(() => {});
+        logActivity(
+          user.uid,
+          'email_opened',
+          `Opened ${channel === 'gmail' ? 'Gmail Web' : 'Mail app'} draft for ${intern.name}`,
+          { internName: intern.name, internEmail: intern.email, offerRef: intern.offerRef }
+        ).catch(() => {});
+      } else {
+        appendLocalActivity(
+          user.uid,
+          'email_opened',
+          `Opened ${channel === 'gmail' ? 'Gmail Web' : 'Mail app'} draft for ${intern.name}`,
+          { internName: intern.name, internEmail: intern.email, offerRef: intern.offerRef }
+        );
+      }
       pushToast(`Email draft opened for ${intern.name} — attach the PDF before sending`);
     } else if (channel === 'copy_body') {
       pushToast(`Copied email body for ${intern.name}`, 'success');
@@ -349,6 +708,7 @@ export default function App() {
     : null;
 
   const pendingCount = interns.filter((i) => i.status !== 'sent').length;
+  const localUnsyncedCount = interns.filter((i) => i.id.startsWith('local_')).length;
 
   const navItems: Array<{ id: AppView; label: string; shortLabel: string; icon: React.ReactNode; count?: number }> = [
     { id: 'interns', label: 'Interns', shortLabel: 'Interns', icon: <Users className="w-4 h-4" />, count: interns.length },
@@ -414,7 +774,6 @@ export default function App() {
       <div className="min-h-screen bg-[#F8FAFC] flex">
         {/* Desktop Sidebar */}
         <aside className="hidden lg:flex lg:flex-col w-[256px] bg-white border-r border-[#E2E8F0] fixed inset-y-0 left-0 z-30 no-print">
-          {/* Official SarlaYash banner strip in sidebar */}
           <div className="bg-[#08080A] border-b-[2px] border-[#CAA040]">
             <img
               src={OFFICIAL_BANNER_URL}
@@ -459,7 +818,6 @@ export default function App() {
             })}
           </nav>
 
-          {/* Install app + Admin account footer */}
           <div className="p-4 border-t border-[#E2E8F0] space-y-3">
             <PWAInstallButton variant="sidebar" />
             <div className="flex items-center gap-2.5">
@@ -608,7 +966,6 @@ export default function App() {
             </div>
           </header>
 
-          {/* Compact mobile banner above workspace */}
           <div className="lg:hidden w-full bg-[#08080A] border-b-[2px] border-[#CAA040] no-print">
             <img
               src={OFFICIAL_BANNER_URL}
@@ -623,27 +980,35 @@ export default function App() {
             {dbError && (
               <div
                 role="alert"
-                className="mb-5 px-4 py-3.5 bg-[#FEF2F2] border border-[#FECACA] rounded-lg flex flex-wrap items-start justify-between gap-3 text-[13px] text-[#991B1B]"
+                className="mb-5 px-4 py-3.5 bg-[#FFFBEB] border border-[#FDE68A] rounded-lg flex flex-wrap items-start justify-between gap-3 text-[13px] text-[#92400E]"
               >
                 <div className="flex items-start gap-2.5 flex-1 min-w-[240px]">
                   <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
                   <div className="space-y-2">
                     <p className="leading-relaxed">{dbError}</p>
                     <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleCopyRules}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-white bg-[#0F172A] rounded hover:bg-[#1E293B] transition-colors cursor-pointer"
+                      >
+                        {rulesCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        {rulesCopied ? 'Rules Copied' : 'Copy Firestore Rules'}
+                      </button>
                       <a
                         href="https://console.firebase.google.com/project/sarlayash-mission-day-2/firestore/databases/-default-/rules"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center px-3 py-1.5 text-[12px] font-medium text-white bg-[#991B1B] rounded hover:bg-[#7F1D1D] transition-colors"
+                        className="inline-flex items-center px-3 py-1.5 text-[12px] font-medium text-[#92400E] bg-white border border-[#FCD34D] rounded hover:bg-[#FEF3C7] transition-colors"
                       >
                         Open Firebase Rules
                       </a>
                       <button
                         type="button"
                         onClick={() => setRetryNonce((n) => n + 1)}
-                        className="inline-flex items-center px-3 py-1.5 text-[12px] font-medium text-[#991B1B] bg-white border border-[#FCA5A5] rounded hover:bg-[#FEF2F2] transition-colors cursor-pointer"
+                        className="inline-flex items-center px-3 py-1.5 text-[12px] font-medium text-[#92400E] bg-white border border-[#FCD34D] rounded hover:bg-[#FEF3C7] transition-colors cursor-pointer"
                       >
-                        Retry Connection
+                        Retry Cloud Sync
                       </button>
                     </div>
                   </div>
@@ -651,10 +1016,31 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setDbError(null)}
-                  className="text-[#991B1B] hover:text-[#7F1D1D] p-0.5 cursor-pointer shrink-0"
-                  aria-label="Dismiss error"
+                  className="text-[#92400E] hover:text-[#78350F] p-0.5 cursor-pointer shrink-0"
+                  aria-label="Dismiss notice"
                 >
                   <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {!dbError && !usingLocalMode && localUnsyncedCount > 0 && (
+              <div className="mb-5 px-4 py-3 bg-[#F1F5F9] border border-[#CBD5E1] rounded-lg flex flex-wrap items-center justify-between gap-3 text-[13px] text-[#0F172A]">
+                <div className="flex items-center gap-2.5">
+                  <CloudUpload className="w-4 h-4 text-[#0F172A] shrink-0" />
+                  <span>
+                    {localUnsyncedCount} intern{localUnsyncedCount === 1 ? '' : 's'} saved in this browser{' '}
+                    {localUnsyncedCount === 1 ? 'is' : 'are'} ready to sync to Cloud Firestore.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSyncLocalToCloud}
+                  disabled={syncingLocal}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12px] font-medium text-white bg-[#0F172A] rounded hover:bg-[#1E293B] disabled:opacity-60 transition-colors cursor-pointer"
+                >
+                  <CloudUpload className="w-3.5 h-3.5" />
+                  {syncingLocal ? 'Syncing…' : 'Sync to Cloud'}
                 </button>
               </div>
             )}
@@ -704,7 +1090,7 @@ export default function App() {
           </main>
         </div>
 
-        {/* Mobile Bottom Thumb Navigation Bar (Native App Feel) */}
+        {/* Mobile Bottom Thumb Navigation Bar */}
         <nav
           aria-label="Mobile navigation"
           className="lg:hidden fixed inset-x-0 bottom-0 z-30 bg-white border-t border-[#E2E8F0] grid grid-cols-4 no-print"
@@ -777,7 +1163,6 @@ export default function App() {
 
         <OfflineIndicator />
 
-        {/* Toasts */}
         <div
           className="fixed bottom-20 lg:bottom-5 right-4 lg:right-5 z-[60] flex flex-col gap-2 pointer-events-none no-print"
           aria-live="polite"

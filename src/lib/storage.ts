@@ -285,6 +285,72 @@ export async function addInternsBatch(
   }
 }
 
+export async function syncLocalInternsToCloud(
+  uid: string,
+  localInterns: InternRecord[],
+  template: OfferTemplate
+): Promise<InternRecord[]> {
+  if (localInterns.length === 0) return [];
+  const path = `users/${uid}/interns`;
+
+  try {
+    const startSeq = await runTransaction(db, async (tx) => {
+      const tRef = templateDocRef(uid);
+      const tSnap = await tx.get(tRef);
+      const currentSeq = tSnap.exists()
+        ? Number((tSnap.data() as Partial<OfferTemplate>).nextSequence) || 1
+        : Number(template.nextSequence) || 1;
+      const maxLocalSeq = localInterns.reduce((max, item) => {
+        const match = item.offerRef.match(/(\d+)\s*$/);
+        return match ? Math.max(max, Number(match[1])) : max;
+      }, 0);
+      const nextSeq = Math.max(currentSeq, maxLocalSeq + 1, Number(template.nextSequence) || 1);
+      if (tSnap.exists()) {
+        tx.update(tRef, { nextSequence: nextSeq, updatedAt: Date.now() });
+      } else {
+        tx.set(tRef, sanitizeTemplateForFirestore({ ...template, nextSequence: nextSeq }));
+      }
+      return currentSeq;
+    });
+
+    const batch = writeBatch(db);
+    const synced: InternRecord[] = [];
+    const now = Date.now();
+
+    localInterns.forEach((item, idx) => {
+      const newRef = doc(internsCollectionRef(uid));
+      const { id: _ignored, ...rest } = item;
+      const payload: Omit<InternRecord, 'id'> = {
+        ...rest,
+        name: titleCaseName(item.name).slice(0, 120),
+        email: item.email.trim().toLowerCase().slice(0, 180),
+        offerRef: item.offerRef || formatOfferRef(template.offerPrefix, startSeq + idx),
+        downloadCount: Number(item.downloadCount) || 0,
+        updatedAt: now,
+      };
+      // Remove any undefined properties before Firestore batch.set
+      Object.keys(payload).forEach((k) => {
+        if ((payload as Record<string, unknown>)[k] === undefined) {
+          delete (payload as Record<string, unknown>)[k];
+        }
+      });
+      batch.set(newRef, payload);
+      synced.push({ id: newRef.id, ...payload });
+    });
+
+    await batch.commit();
+    await logActivity(
+      uid,
+      'bulk_imported',
+      `Synced ${synced.length} browser-saved intern${synced.length === 1 ? '' : 's'} to Cloud Firestore`
+    );
+    return synced;
+  } catch (error) {
+    console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.WRITE, path)));
+    throw error;
+  }
+}
+
 export async function updateIntern(
   uid: string,
   internId: string,

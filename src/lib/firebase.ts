@@ -96,6 +96,45 @@ export function formatFirestoreError(
   };
 }
 
+export const RECOMMENDED_FIRESTORE_RULES = `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdminOwner(userId) {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == '${ADMIN_EMAIL}'
+        && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/settings/{docId} {
+      allow read, write: if isAdminOwner(userId);
+    }
+
+    match /users/{userId}/interns/{internId} {
+      allow read, write: if isAdminOwner(userId);
+    }
+
+    match /users/{userId}/activity/{activityId} {
+      allow read, write: if isAdminOwner(userId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}`;
+
+export function isPermissionOrOfflineError(error: unknown): boolean {
+  const code = (error as { code?: string })?.code || '';
+  const message = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  return (
+    code === 'permission-denied' ||
+    code === 'unavailable' ||
+    message.includes('missing or insufficient permissions') ||
+    message.includes('client is offline')
+  );
+}
+
 export function getFriendlyFirebaseError(error: unknown): string {
   const code = (error as { code?: string })?.code || '';
   const message = error instanceof Error ? error.message : String(error);
@@ -117,10 +156,10 @@ export function getFriendlyFirebaseError(error: unknown): string {
     return 'Google sign-in is not enabled yet in your Firebase project. Enable it under Firebase Console → Authentication → Sign-in method → Google.';
   }
   if (code === 'permission-denied' || message.toLowerCase().includes('missing or insufficient permissions')) {
-    return 'Firestore permissions denied for project sarlayash-mission-day-2. Open Firebase Console → Firestore Database → Rules, paste the rules from firestore.rules, click Publish, then tap Retry.';
+    return `Firestore access denied (${code || 'permission-denied'}). Paste the rules into Firebase Console → Firestore Database → Rules and click Publish. Your changes are saved in this browser in the meantime.`;
   }
   if (message.toLowerCase().includes('client is offline') || code === 'unavailable') {
-    return 'Unable to reach Firestore. Ensure Cloud Firestore is created and enabled in your Firebase Console.';
+    return 'Unable to reach Cloud Firestore. Ensure Firestore is created in your Firebase Console. Your changes are saved in this browser in the meantime.';
   }
   return message || 'An unexpected authentication or database error occurred.';
 }
