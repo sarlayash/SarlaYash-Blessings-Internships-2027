@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
+  Ban,
   Bell,
   CheckCheck,
   CheckCircle2,
@@ -24,20 +25,21 @@ import {
   resolveOfferForIntern,
 } from '../lib/defaults';
 import { OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
-import { AppNotification, SharedOfferRecord } from '../types';
+import { AppNotification, BlockedUserRecord, SharedOfferRecord } from '../types';
 import { OfferLetterPreview } from './OfferLetterPreview';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface LearnerPortalViewProps {
   user: User;
   offer: SharedOfferRecord | null;
+  blockedRecord: BlockedUserRecord | null;
   notifications: AppNotification[];
   loading: boolean;
   onSignOut: () => void;
   onDownloadPdf: (offer: SharedOfferRecord) => Promise<void>;
   onAcknowledge: (offer: SharedOfferRecord, criteria: string[]) => Promise<void>;
   onAccept: (offer: SharedOfferRecord, signature: string, note: string) => Promise<void>;
-  onSendQuestion: (message: string, offer: SharedOfferRecord | null) => Promise<void>;
+  onSendQuestion: (message: string, offer: SharedOfferRecord | null) => Promise<boolean>;
   onMarkNotifRead: (notifId: string) => void;
   onMarkAllNotifsRead: () => void;
 }
@@ -47,6 +49,7 @@ type LearnerTab = 'offer' | 'accept' | 'ask' | 'notifications';
 export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
   user,
   offer,
+  blockedRecord,
   notifications,
   loading,
   onSignOut,
@@ -63,6 +66,15 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
   const [acceptNote, setAcceptNote] = useState('');
   const [questionText, setQuestionText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [cooldownSec, setCooldownSec] = useState(0);
+
+  useEffect(() => {
+    if (cooldownSec <= 0) return;
+    const timer = window.setInterval(() => {
+      setCooldownSec((s) => (s <= 1 ? 0 : s - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldownSec]);
 
   const unreadCount = useMemo(
     () => notifications.filter((n) => !n.read).length,
@@ -113,15 +125,84 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
 
   const handleQuestionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!questionText.trim() || busy) return;
+    const cleaned = questionText.trim().slice(0, 600);
+    if (!cleaned || busy || cooldownSec > 0) return;
     setBusy(true);
     try {
-      await onSendQuestion(questionText.trim(), offer);
-      setQuestionText('');
+      const sent = await onSendQuestion(cleaned, offer);
+      if (sent) {
+        setQuestionText('');
+        setCooldownSec(60);
+      }
     } finally {
       setBusy(false);
     }
   };
+
+  // Hard lockout view: zero offer preview, zero downloads, zero notifications, zero alert submission
+  if (blockedRecord || offer?.revoked) {
+    const reason =
+      blockedRecord?.reason ||
+      offer?.revokedReason ||
+      'Access to this portal has been restricted by the administrator.';
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
+        <header className="h-16 bg-white border-b border-[#E2E8F0] px-4 lg:px-10 flex items-center justify-between gap-3">
+          <span className="text-[16px] font-bold tracking-tight text-[#0F172A] font-display">
+            OfferDesk
+          </span>
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Sign out
+          </button>
+        </header>
+        <section className="w-full bg-[#08080A] border-b-[3px] border-[#CAA040]">
+          <div className="max-w-[1180px] mx-auto">
+            <img
+              src={OFFICIAL_BANNER_URL}
+              alt="SarlaYash Learning Solutions LLP"
+              referrerPolicy="no-referrer"
+              className="w-full h-auto block object-cover"
+              style={{ aspectRatio: '1247 / 333' }}
+            />
+          </div>
+        </section>
+        <main className="flex-1 flex items-center justify-center p-6">
+          <div className="bg-white border border-[#FECACA] rounded-lg max-w-md w-full p-8 text-center space-y-4">
+            <div className="w-12 h-12 rounded-full bg-[#FEF2F2] text-[#991B1B] flex items-center justify-center mx-auto">
+              <Ban className="w-6 h-6" />
+            </div>
+            <h1 className="text-[20px] font-bold text-[#0F172A]">Access Restricted</h1>
+            <p className="text-[13.5px] text-[#475569] leading-relaxed">
+              The account <strong className="font-mono text-[#0F172A]">{user.email}</strong> cannot access or download offer letters on OfferDesk.
+            </p>
+            <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-md px-4 py-3 text-[12.5px] text-[#991B1B]">
+              {reason}
+            </div>
+            <p className="text-[12px] text-[#64748B]">
+              If you believe this is a mistake, contact{' '}
+              <a href="mailto:namaste@sarlayash.com" className="text-[#1E3A8A] underline">
+                namaste@sarlayash.com
+              </a>
+              .
+            </p>
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="w-full h-[40px] inline-flex items-center justify-center gap-2 text-[13px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              Sign out
+            </button>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   const notifyEmailSubject = offer
     ? `Intern Update — ${offer.name} (${offer.offerRef})`
@@ -527,22 +608,32 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
                       We respect thoughtful questions before you join. Sending creates an instant in-app alert for the administrator.
                     </p>
                   </div>
-                  <textarea
-                    rows={4}
-                    required
-                    value={questionText}
-                    onChange={(e) => setQuestionText(e.target.value)}
-                    placeholder="Ask about the ₹250 weekly deposit refund criteria, project domains, schedule (1 hr daily / 20 working days per month), or report a detail correction…"
-                    className="w-full px-3.5 py-2.5 text-[13.5px] border border-[#CBD5E1] rounded-md focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15 resize-y"
-                  />
+                  <div>
+                    <textarea
+                      rows={4}
+                      required
+                      maxLength={600}
+                      value={questionText}
+                      onChange={(e) => setQuestionText(e.target.value)}
+                      placeholder="Ask about the ₹250 weekly deposit refund criteria, project domains, schedule (1 hr daily / 20 working days per month), or report a detail correction…"
+                      className="w-full px-3.5 py-2.5 text-[13.5px] border border-[#CBD5E1] rounded-md focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15 resize-y"
+                    />
+                    <div className="text-[11px] text-[#64748B] text-right mt-1 tabular-nums">
+                      {questionText.length} / 600
+                    </div>
+                  </div>
                   <div className="flex flex-wrap items-center gap-2.5">
                     <button
                       type="submit"
-                      disabled={busy || !questionText.trim()}
+                      disabled={busy || !questionText.trim() || cooldownSec > 0}
                       className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] disabled:opacity-50 cursor-pointer"
                     >
                       <Send className="w-3.5 h-3.5" />
-                      {busy ? 'Sending…' : 'Send In-App Alert'}
+                      {busy
+                        ? 'Sending…'
+                        : cooldownSec > 0
+                        ? `Wait ${cooldownSec}s`
+                        : 'Send In-App Alert'}
                     </button>
                     <a
                       href={buildAdminNotifyGmailHref(notifyEmailSubject, notifyEmailBody)}

@@ -78,6 +78,17 @@ export interface InternRecord {
   acceptedAt?: number;
   acceptedSignature?: string;
   learnerNote?: string;
+  revoked?: boolean;
+  revokedAt?: number;
+  revokedReason?: string;
+}
+
+export interface BlockedUserRecord {
+  email: string; // lowercase email (also Firestore doc ID)
+  name?: string;
+  reason?: string;
+  blockedBy: string;
+  blockedAt: number;
 }
 
 export interface SharedOfferRecord extends InternRecord {
@@ -161,7 +172,10 @@ export type ActivityAction =
   | 'intern_deleted'
   | 'offer_acknowledged'
   | 'offer_accepted'
-  | 'learner_accessed';
+  | 'learner_accessed'
+  | 'user_blocked'
+  | 'user_unblocked'
+  | 'offer_revoked';
 
 export interface ActivityEntry {
   id: string;
@@ -173,7 +187,13 @@ export interface ActivityEntry {
   createdAt: number;
 }
 
-export type AppView = 'interns' | 'builder' | 'dispatch' | 'notifications' | 'activity';
+export type AppView =
+  | 'interns'
+  | 'builder'
+  | 'dispatch'
+  | 'notifications'
+  | 'security'
+  | 'activity';
 
 export interface ParsedInternCandidate {
   name: string;

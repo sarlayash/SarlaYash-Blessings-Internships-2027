@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Ban,
   Bell,
   CheckCheck,
   CheckCircle2,
@@ -8,6 +9,8 @@ import {
   Mail,
   MessageSquare,
   Send,
+  ShieldCheck,
+  Unlock,
   UserCheck,
 } from 'lucide-react';
 import {
@@ -16,13 +19,18 @@ import {
   buildAdminNotifyMailtoHref,
   formatShortDateTime,
 } from '../lib/defaults';
+import { ADMIN_EMAIL } from '../lib/firebase';
 import { AppNotification, NotificationType } from '../types';
 
 interface NotificationsViewProps {
   notifications: AppNotification[];
   loading: boolean;
+  blockedEmails: Set<string>;
   onMarkRead: (notifId: string) => void;
   onMarkAllRead: () => void;
+  onBlockUser: (email: string, name?: string, reason?: string) => void;
+  onUnblockUser: (email: string) => void;
+  onOpenSecurity: () => void;
 }
 
 type FilterKey = 'all' | 'unread' | 'acceptances' | 'access' | 'questions';
@@ -78,8 +86,12 @@ const TYPE_META: Record<NotificationType, { label: string; icon: React.ReactNode
 export const NotificationsView: React.FC<NotificationsViewProps> = ({
   notifications,
   loading,
+  blockedEmails,
   onMarkRead,
   onMarkAllRead,
+  onBlockUser,
+  onUnblockUser,
+  onOpenSecurity,
 }) => {
   const [filter, setFilter] = useState<FilterKey>('all');
 
@@ -162,6 +174,14 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
               </a>
             </>
           )}
+          <button
+            type="button"
+            onClick={onOpenSecurity}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded-md hover:bg-[#FEE2E2] cursor-pointer whitespace-nowrap"
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            Blocked Users ({blockedEmails.size})
+          </button>
           {unreadCount > 0 && (
             <button
               type="button"
@@ -261,7 +281,34 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                    {n.actorEmail &&
+                      n.actorEmail.trim().toLowerCase() !== ADMIN_EMAIL &&
+                      (blockedEmails.has(n.actorEmail.trim().toLowerCase()) ? (
+                        <button
+                          type="button"
+                          onClick={() => onUnblockUser(n.actorEmail)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium text-[#15803D] bg-[#F0FDF4] border border-[#BBF7D0] rounded hover:bg-[#DCFCE7] cursor-pointer whitespace-nowrap"
+                        >
+                          <Unlock className="w-3 h-3" />
+                          Unblock
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onBlockUser(
+                              n.actorEmail,
+                              n.actorName,
+                              `Blocked from alert: ${n.title}`
+                            )
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded hover:bg-[#FEE2E2] cursor-pointer whitespace-nowrap"
+                        >
+                          <Ban className="w-3 h-3" />
+                          Block
+                        </button>
+                      ))}
                     {!n.read && (
                       <button
                         type="button"

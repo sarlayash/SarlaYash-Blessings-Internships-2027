@@ -11,6 +11,7 @@ import {
   LogOut,
   Menu,
   Send,
+  ShieldBan,
   Users,
   X,
 } from 'lucide-react';
@@ -27,6 +28,7 @@ import { LearnerPortalView } from './components/LearnerPortalView';
 import { NotificationsView } from './components/NotificationsView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { SecurityView } from './components/SecurityView';
 import { VerifyView } from './components/VerifyView';
 import {
   createDefaultTemplate,
@@ -48,16 +50,19 @@ import {
 import {
   appendLocalNotification,
   loadLocalActivity,
+  loadLocalBlockedUsers,
   loadLocalInterns,
   loadLocalNotificationsForEmail,
   loadLocalSharedOffers,
   loadLocalTemplate,
   markAllLocalNotificationsRead,
   markLocalNotificationRead,
+  removeLocalBlockedUser,
   removeLocalSharedOffer,
   saveLocalActivity,
   saveLocalInterns,
   saveLocalTemplate,
+  upsertLocalBlockedUser,
   upsertLocalSharedOffer,
 } from './lib/localCache';
 import {
@@ -67,6 +72,7 @@ import {
 } from './lib/pdfGenerator';
 import {
   addInternsBatch,
+  blockUserEmail,
   createNotification,
   deleteInternsBatch,
   deleteSharedOffer,
@@ -78,13 +84,17 @@ import {
   publishSharedOffer,
   recordPdfDownload,
   saveTemplate,
+  setOfferRevokedState,
   subscribeActivity,
   subscribeAllSharedOffersForAdmin,
+  subscribeBlockedUsers,
   subscribeInterns,
+  subscribeIsEmailBlocked,
   subscribeNotificationsForEmail,
   subscribeSharedOfferForLearner,
   syncLocalInternsToCloud,
   syncSharedOffersBatch,
+  unblockUserEmail,
   updateIntern,
   updateSharedOfferByLearner,
 } from './lib/storage';
@@ -93,6 +103,7 @@ import {
   ActivityEntry,
   AppNotification,
   AppView,
+  BlockedUserRecord,
   InternRecord,
   InternStatus,
   NotificationType,
@@ -167,13 +178,16 @@ export default function App() {
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  // Shared offers & notifications state (for both Admin & Learner)
+  // Shared offers, blocking & notifications state (for both Admin & Learner)
   const [sharedOffersMap, setSharedOffersMap] = useState<Record<string, SharedOfferRecord>>({});
   const [adminNotifications, setAdminNotifications] = useState<AppNotification[]>([]);
+  const [blockedUsers, setBlockedUsers] = useState<BlockedUserRecord[]>([]);
   const [learnerOffer, setLearnerOffer] = useState<SharedOfferRecord | null>(null);
   const [learnerNotifications, setLearnerNotifications] = useState<AppNotification[]>([]);
+  const [learnerBlocked, setLearnerBlocked] = useState<BlockedUserRecord | null>(null);
   const [learnerLoading, setLearnerLoading] = useState(false);
   const sessionLoggedRef = useRef<Set<string>>(new Set());
+  const questionTimestampsRef = useRef<number[]>([]);
 
   const role: UserRole | null = getUserRole(user);
 
@@ -301,8 +315,10 @@ export default function App() {
         setInterns([]);
         setActivity([]);
         setAdminNotifications([]);
+        setBlockedUsers([]);
         setLearnerOffer(null);
         setLearnerNotifications([]);
+        setLearnerBlocked(null);
         setSharedOffersMap({});
         setActiveInternId(null);
         setDbError(null);
@@ -322,14 +338,17 @@ export default function App() {
         setInterns([]);
         setActivity([]);
         setAdminNotifications([]);
+        setBlockedUsers([]);
         setLearnerOffer(null);
         setLearnerNotifications([]);
+        setLearnerBlocked(null);
         setSharedOffersMap({});
         setActiveInternId(null);
         setDbError(null);
         setUsingLocalMode(false);
         setDataLoading(false);
         sessionLoggedRef.current.clear();
+        questionTimestampsRef.current = [];
       }
     });
     return unsubscribe;
@@ -350,6 +369,9 @@ export default function App() {
     if (cachedI.length > 0) setInterns(cachedI);
     setSharedOffersMap(loadLocalSharedOffers());
     setAdminNotifications(loadLocalNotificationsForEmail(ADMIN_EMAIL));
+    setBlockedUsers(
+      Object.values(loadLocalBlockedUsers()).sort((a, b) => (b.blockedAt || 0) - (a.blockedAt || 0))
+    );
 
     loadOrCreateTemplate(user.uid, user.displayName, user.email)
       .then((loaded) => {
@@ -444,29 +466,78 @@ export default function App() {
       }
     );
 
+    const unsubBlocked = subscribeBlockedUsers(
+      (cloudBlocked) => {
+        if (!active) return;
+        const map: Record<string, BlockedUserRecord> = { ...loadLocalBlockedUsers() };
+        cloudBlocked.forEach((b) => {
+          const k = b.email.trim().toLowerCase();
+          map[k] = { ...b, email: k };
+          upsertLocalBlockedUser({ ...b, email: k });
+        });
+        setBlockedUsers(
+          Object.values(map).sort((a, b) => (b.blockedAt || 0) - (a.blockedAt || 0))
+        );
+      },
+      () => {
+        if (!active) return;
+        setBlockedUsers(
+          Object.values(loadLocalBlockedUsers()).sort((a, b) => (b.blockedAt || 0) - (a.blockedAt || 0))
+        );
+      }
+    );
+
     return () => {
       active = false;
       unsubInterns();
       unsubActivity();
       unsubSharedOffers();
       unsubNotifs();
+      unsubBlocked();
     };
   }, [authReady, user?.uid, role, retryNonce]);
 
-  // Learner data & real-time subscriptions (restricted strictly to their own email)
+  // Learner data & real-time subscriptions (restricted strictly to their own email & blocked-user check)
   useEffect(() => {
     if (!authReady || !user || role !== 'learner' || !user.email) return;
     let active = true;
     const emailLower = user.email.trim().toLowerCase();
     setLearnerLoading(true);
 
-    // Hydrate local mirror immediately
-    const localMap = loadLocalSharedOffers();
-    const initialLocalOffer = localMap[emailLower] || null;
-    if (initialLocalOffer) setLearnerOffer(initialLocalOffer);
-    setLearnerNotifications(loadLocalNotificationsForEmail(emailLower));
+    // Check local blocklist immediately so blocked accounts never see cached offers
+    const localBlockedMap = loadLocalBlockedUsers();
+    let currentBlocked: BlockedUserRecord | null = localBlockedMap[emailLower] || null;
+    let blockedCheckSettled = Boolean(currentBlocked);
+    let offerSnapshotSettled = false;
+    let latestOffer: SharedOfferRecord | null = null;
+    let sessionEventLogged = false;
 
-    const recordLearnerSessionEvent = (foundOffer: SharedOfferRecord | null) => {
+    if (currentBlocked) {
+      setLearnerBlocked(currentBlocked);
+      setLearnerOffer(null);
+      setLearnerNotifications([]);
+      setLearnerLoading(false);
+    } else {
+      const initialLocalOffer = loadLocalSharedOffers()[emailLower] || null;
+      if (initialLocalOffer && !initialLocalOffer.revoked) {
+        setLearnerOffer(initialLocalOffer);
+      } else {
+        setLearnerOffer(null);
+      }
+      setLearnerNotifications(loadLocalNotificationsForEmail(emailLower));
+    }
+
+    const maybeRecordSessionEvent = () => {
+      if (!active || sessionEventLogged || !blockedCheckSettled || !offerSnapshotSettled) return;
+      // Never log or send admin notifications for blocked or revoked accounts
+      if (currentBlocked || latestOffer?.revoked) {
+        setLearnerOffer(null);
+        setLearnerNotifications([]);
+        return;
+      }
+      sessionEventLogged = true;
+
+      const foundOffer = latestOffer;
       const sessionKey = `signin_${emailLower}_${foundOffer ? foundOffer.offerRef : 'none'}`;
       if (sessionLoggedRef.current.has(sessionKey)) return;
       sessionLoggedRef.current.add(sessionKey);
@@ -511,30 +582,75 @@ export default function App() {
       }
     };
 
-    let firstSnapshotHandled = false;
+    const unsubBlockedSelf = subscribeIsEmailBlocked(
+      emailLower,
+      (cloudBlocked) => {
+        if (!active) return;
+        const localFallback = loadLocalBlockedUsers()[emailLower] || null;
+        currentBlocked = cloudBlocked || localFallback;
+        blockedCheckSettled = true;
+        setLearnerBlocked(currentBlocked);
+        if (currentBlocked) {
+          setLearnerOffer(null);
+          setLearnerNotifications([]);
+          setLearnerLoading(false);
+        }
+        maybeRecordSessionEvent();
+      },
+      () => {
+        if (!active) return;
+        currentBlocked = loadLocalBlockedUsers()[emailLower] || null;
+        blockedCheckSettled = true;
+        setLearnerBlocked(currentBlocked);
+        if (currentBlocked) {
+          setLearnerOffer(null);
+          setLearnerNotifications([]);
+          setLearnerLoading(false);
+        }
+        maybeRecordSessionEvent();
+      }
+    );
+
     const unsubOffer = subscribeSharedOfferForLearner(
       emailLower,
       (cloudOffer) => {
         if (!active) return;
+        offerSnapshotSettled = true;
+        if (currentBlocked) {
+          latestOffer = null;
+          setLearnerOffer(null);
+          setLearnerLoading(false);
+          return;
+        }
         const fallbackLocal = loadLocalSharedOffers()[emailLower] || null;
         const effective = cloudOffer || fallbackLocal;
-        setLearnerOffer(effective);
-        if (cloudOffer) upsertLocalSharedOffer(cloudOffer);
-        setLearnerLoading(false);
-        if (!firstSnapshotHandled) {
-          firstSnapshotHandled = true;
-          recordLearnerSessionEvent(effective);
+        latestOffer = effective;
+        if (effective?.revoked) {
+          setLearnerOffer(effective);
+          setLearnerNotifications([]);
+          if (cloudOffer) upsertLocalSharedOffer(cloudOffer);
+        } else {
+          setLearnerOffer(effective);
+          if (cloudOffer) upsertLocalSharedOffer(cloudOffer);
         }
+        setLearnerLoading(false);
+        maybeRecordSessionEvent();
       },
       () => {
         if (!active) return;
-        const fallbackLocal = loadLocalSharedOffers()[emailLower] || null;
-        setLearnerOffer(fallbackLocal);
-        setLearnerLoading(false);
-        if (!firstSnapshotHandled) {
-          firstSnapshotHandled = true;
-          recordLearnerSessionEvent(fallbackLocal);
+        offerSnapshotSettled = true;
+        if (currentBlocked) {
+          latestOffer = null;
+          setLearnerOffer(null);
+          setLearnerLoading(false);
+          return;
         }
+        const fallbackLocal = loadLocalSharedOffers()[emailLower] || null;
+        latestOffer = fallbackLocal;
+        setLearnerOffer(fallbackLocal);
+        if (fallbackLocal?.revoked) setLearnerNotifications([]);
+        setLearnerLoading(false);
+        maybeRecordSessionEvent();
       }
     );
 
@@ -542,6 +658,10 @@ export default function App() {
       emailLower,
       (cloudNotifs) => {
         if (!active) return;
+        if (currentBlocked || latestOffer?.revoked) {
+          setLearnerNotifications([]);
+          return;
+        }
         const cloudIds = new Set(cloudNotifs.map((n) => n.id));
         const localOnly = loadLocalNotificationsForEmail(emailLower).filter(
           (n) => n.id.startsWith('local_') && !cloudIds.has(n.id)
@@ -553,12 +673,17 @@ export default function App() {
       },
       () => {
         if (!active) return;
+        if (currentBlocked || latestOffer?.revoked) {
+          setLearnerNotifications([]);
+          return;
+        }
         setLearnerNotifications(loadLocalNotificationsForEmail(emailLower));
       }
     );
 
     return () => {
       active = false;
+      unsubBlockedSelf();
       unsubOffer();
       unsubNotifs();
     };
@@ -1154,9 +1279,196 @@ export default function App() {
     }
   };
 
+  // --- Admin Security: Block / Unblock Fake Users & Revoke Offer Access ---
+  const handleBlockEmail = async (email: string, name?: string, reason?: string) => {
+    if (!user) return;
+    const emailLower = email.trim().toLowerCase();
+    if (!emailLower || emailLower === ADMIN_EMAIL) {
+      pushToast('You cannot block the administrator email address.', 'error');
+      return;
+    }
+    const now = Date.now();
+    const cleanReason = (reason || 'Blocked by administrator').trim().slice(0, 300);
+    const cleanName = name?.trim().slice(0, 120);
+    const record: BlockedUserRecord = {
+      email: emailLower,
+      ...(cleanName ? { name: cleanName } : {}),
+      reason: cleanReason,
+      blockedBy: (user.email || ADMIN_EMAIL).trim().toLowerCase(),
+      blockedAt: now,
+    };
+
+    upsertLocalBlockedUser(record);
+    setBlockedUsers((prev) => {
+      const rest = prev.filter((b) => b.email.trim().toLowerCase() !== emailLower);
+      return [record, ...rest].sort((a, b) => (b.blockedAt || 0) - (a.blockedAt || 0));
+    });
+
+    const matchedInterns = interns.filter((i) => i.email.trim().toLowerCase() === emailLower);
+    if (matchedInterns.length > 0) {
+      setInterns((prev) => {
+        const next = prev.map((row) =>
+          row.email.trim().toLowerCase() === emailLower
+            ? { ...row, revoked: true, revokedAt: now, revokedReason: cleanReason }
+            : row
+        );
+        saveLocalInterns(user.uid, next);
+        return next;
+      });
+    }
+
+    const existingShared = sharedOffersMap[emailLower];
+    if (existingShared) {
+      const revokedShared: SharedOfferRecord = {
+        ...existingShared,
+        revoked: true,
+        revokedAt: now,
+        revokedReason: cleanReason,
+        updatedAt: now,
+      };
+      upsertLocalSharedOffer(revokedShared);
+      setSharedOffersMap((prev) => ({ ...prev, [emailLower]: revokedShared }));
+    }
+
+    try {
+      await blockUserEmail({
+        email: emailLower,
+        name: cleanName,
+        reason: cleanReason,
+        blockedBy: user.email || ADMIN_EMAIL,
+      });
+    } catch (err) {
+      if (!isPermissionOrOfflineError(err)) {
+        pushToast(getFriendlyFirebaseError(err), 'error');
+      }
+    }
+
+    await Promise.allSettled(
+      matchedInterns.map((intern) =>
+        setOfferRevokedState(user.uid, intern, true, cleanReason)
+      )
+    );
+
+    if (!usingLocalMode) {
+      logActivity(
+        user.uid,
+        matchedInterns.length > 0 ? 'offer_revoked' : 'user_blocked',
+        `Blocked ${cleanName ? `${cleanName} (${emailLower})` : emailLower}${
+          matchedInterns.length > 0 ? ' and revoked offer access' : ''
+        }`,
+        {
+          internName: cleanName,
+          internEmail: emailLower,
+          offerRef: matchedInterns[0]?.offerRef,
+        }
+      ).catch(() => {});
+    } else {
+      appendLocalActivity(
+        user.uid,
+        matchedInterns.length > 0 ? 'offer_revoked' : 'user_blocked',
+        `Blocked ${cleanName ? `${cleanName} (${emailLower})` : emailLower}${
+          matchedInterns.length > 0 ? ' and revoked offer access' : ''
+        }`,
+        {
+          internName: cleanName,
+          internEmail: emailLower,
+          offerRef: matchedInterns[0]?.offerRef,
+        }
+      );
+    }
+
+    pushToast(`Blocked ${emailLower} — access revoked`, 'success');
+  };
+
+  const handleUnblockEmail = async (email: string) => {
+    if (!user) return;
+    const emailLower = email.trim().toLowerCase();
+    if (!emailLower) return;
+    const now = Date.now();
+
+    removeLocalBlockedUser(emailLower);
+    setBlockedUsers((prev) => prev.filter((b) => b.email.trim().toLowerCase() !== emailLower));
+
+    const matchedInterns = interns.filter((i) => i.email.trim().toLowerCase() === emailLower);
+    if (matchedInterns.length > 0) {
+      setInterns((prev) => {
+        const next = prev.map((row) =>
+          row.email.trim().toLowerCase() === emailLower
+            ? { ...row, revoked: false, revokedAt: undefined, revokedReason: undefined }
+            : row
+        );
+        saveLocalInterns(user.uid, next);
+        return next;
+      });
+    }
+
+    const existingShared = sharedOffersMap[emailLower];
+    if (existingShared) {
+      const restoredShared: SharedOfferRecord = {
+        ...existingShared,
+        revoked: false,
+        revokedAt: undefined,
+        revokedReason: undefined,
+        updatedAt: now,
+      };
+      upsertLocalSharedOffer(restoredShared);
+      setSharedOffersMap((prev) => ({ ...prev, [emailLower]: restoredShared }));
+    }
+
+    try {
+      await unblockUserEmail(emailLower);
+    } catch (err) {
+      if (!isPermissionOrOfflineError(err)) {
+        pushToast(getFriendlyFirebaseError(err), 'error');
+      }
+    }
+
+    await Promise.allSettled(
+      matchedInterns.map((intern) => setOfferRevokedState(user.uid, intern, false))
+    );
+
+    if (!usingLocalMode) {
+      logActivity(
+        user.uid,
+        'user_unblocked',
+        `Unblocked ${emailLower} and restored access`,
+        {
+          internName: matchedInterns[0]?.name,
+          internEmail: emailLower,
+          offerRef: matchedInterns[0]?.offerRef,
+        }
+      ).catch(() => {});
+    } else {
+      appendLocalActivity(
+        user.uid,
+        'user_unblocked',
+        `Unblocked ${emailLower} and restored access`,
+        {
+          internName: matchedInterns[0]?.name,
+          internEmail: emailLower,
+          offerRef: matchedInterns[0]?.offerRef,
+        }
+      );
+    }
+
+    pushToast(`Unblocked ${emailLower} — access restored`, 'success');
+  };
+
+  const handleToggleBlockIntern = (intern: InternRecord, block: boolean) => {
+    if (block) {
+      void handleBlockEmail(intern.email, intern.name, 'Blocked from interns list');
+    } else {
+      void handleUnblockEmail(intern.email);
+    }
+  };
+
   // --- Learner Portal Action Handlers ---
   const handleLearnerDownloadPdf = async (offer: SharedOfferRecord) => {
     if (!user?.email) return;
+    if (learnerBlocked || offer.revoked) {
+      pushToast('Access to this offer letter is restricted.', 'error');
+      return;
+    }
     const emailLower = user.email.trim().toLowerCase();
     try {
       const resolved = resolveOfferForIntern(offer.templateSnapshot, offer);
@@ -1206,6 +1518,10 @@ export default function App() {
 
   const handleLearnerAcknowledge = async (offer: SharedOfferRecord, criteria: string[]) => {
     if (!user?.email) return;
+    if (learnerBlocked || offer.revoked) {
+      pushToast('Access to this offer letter is restricted.', 'error');
+      return;
+    }
     const emailLower = user.email.trim().toLowerCase();
     const now = Date.now();
     const nextStatus = higherStatus(offer.status, 'acknowledged');
@@ -1250,13 +1566,19 @@ export default function App() {
     note: string
   ) => {
     if (!user?.email) return;
+    if (learnerBlocked || offer.revoked) {
+      pushToast('Access to this offer letter is restricted.', 'error');
+      return;
+    }
     const emailLower = user.email.trim().toLowerCase();
+    const cleanSig = signature.trim().slice(0, 120);
+    const cleanNote = note.trim().slice(0, 600);
     const now = Date.now();
     const updated: SharedOfferRecord = {
       ...offer,
       acceptedAt: now,
-      acceptedSignature: signature,
-      learnerNote: note || offer.learnerNote,
+      acceptedSignature: cleanSig,
+      learnerNote: cleanNote || offer.learnerNote,
       status: 'accepted',
       updatedAt: now,
     };
@@ -1264,8 +1586,8 @@ export default function App() {
     upsertLocalSharedOffer(updated);
     await updateSharedOfferByLearner(emailLower, {
       acceptedAt: now,
-      acceptedSignature: signature,
-      ...(note ? { learnerNote: note } : {}),
+      acceptedSignature: cleanSig,
+      ...(cleanNote ? { learnerNote: cleanNote } : {}),
       status: 'accepted',
     }).catch(() => {});
     dispatchNotification({
@@ -1274,7 +1596,7 @@ export default function App() {
       actorName: user.displayName || offer.name,
       type: 'offer_accepted',
       title: `${offer.name} ACCEPTED their offer!`,
-      message: `Signed digitally as "${signature}" for ${offer.offerRef}.${note ? ` Note: ${note}` : ''}`,
+      message: `Signed digitally as "${cleanSig}" for ${offer.offerRef}.${cleanNote ? ` Note: ${cleanNote}` : ''}`,
       offerRef: offer.offerRef,
     });
     dispatchNotification({
@@ -1283,14 +1605,38 @@ export default function App() {
       actorName: user.displayName || offer.name,
       type: 'offer_accepted',
       title: `Offer Accepted (${offer.offerRef})`,
-      message: `Thank you, ${signature}! Your acceptance has been logged and the SarlaYash administrator has been notified.`,
+      message: `Thank you, ${cleanSig}! Your acceptance has been logged and the SarlaYash administrator has been notified.`,
       offerRef: offer.offerRef,
     });
     pushToast('Offer accepted — welcome to SarlaYash Blessings 2027!', 'success');
   };
 
-  const handleLearnerQuestion = async (message: string, offer: SharedOfferRecord | null) => {
-    if (!user?.email) return;
+  const handleLearnerQuestion = async (
+    message: string,
+    offer: SharedOfferRecord | null
+  ): Promise<boolean> => {
+    if (!user?.email) return false;
+    if (learnerBlocked || offer?.revoked) {
+      pushToast('Access is restricted.', 'error');
+      return false;
+    }
+    const cleanMessage = message.trim().slice(0, 600);
+    if (!cleanMessage) return false;
+
+    const now = Date.now();
+    const recent = questionTimestampsRef.current;
+    if (recent.length >= 5) {
+      pushToast('Question limit reached for this session. Please email namaste@sarlayash.com.', 'error');
+      return false;
+    }
+    const last = recent[recent.length - 1];
+    if (last && now - last < 60_000) {
+      const waitSec = Math.ceil((60_000 - (now - last)) / 1000);
+      pushToast(`Please wait ${waitSec}s before sending another question.`, 'error');
+      return false;
+    }
+
+    questionTimestampsRef.current = [...recent, now];
     const emailLower = user.email.trim().toLowerCase();
     dispatchNotification({
       recipientEmail: ADMIN_EMAIL,
@@ -1298,10 +1644,11 @@ export default function App() {
       actorName: user.displayName || offer?.name || emailLower,
       type: 'learner_question',
       title: `Question from ${user.displayName || offer?.name || emailLower}`,
-      message,
+      message: cleanMessage,
       ...(offer?.offerRef ? { offerRef: offer.offerRef } : {}),
     });
     pushToast('Sent in-app alert to administrator', 'success');
+    return true;
   };
 
   const handleMarkNotifRead = (notifId: string, isAdminBox: boolean) => {
@@ -1329,7 +1676,12 @@ export default function App() {
     pushToast('All notifications marked read', 'success');
   };
 
-  // Merge live learner portal updates (access, downloads, acknowledgments, acceptances) into Admin intern list
+  const blockedEmailsSet = useMemo(
+    () => new Set(blockedUsers.map((b) => b.email.trim().toLowerCase())),
+    [blockedUsers]
+  );
+
+  // Merge live learner portal updates (access, downloads, acknowledgments, acceptances, revocation) into Admin intern list
   const displayedInterns = useMemo(() => {
     return interns.map((intern) => {
       const shared = sharedOffersMap[intern.email.trim().toLowerCase()];
@@ -1346,6 +1698,9 @@ export default function App() {
         acceptedAt: shared.acceptedAt || intern.acceptedAt,
         acceptedSignature: shared.acceptedSignature || intern.acceptedSignature,
         learnerNote: shared.learnerNote || intern.learnerNote,
+        revoked: shared.revoked !== undefined ? shared.revoked : intern.revoked,
+        revokedAt: shared.revoked === false ? undefined : shared.revokedAt || intern.revokedAt,
+        revokedReason: shared.revoked === false ? undefined : shared.revokedReason || intern.revokedReason,
       };
     });
   }, [interns, sharedOffersMap]);
@@ -1354,7 +1709,9 @@ export default function App() {
     ? displayedInterns.find((i) => i.id === activeInternId) || null
     : null;
 
-  const pendingCount = displayedInterns.filter((i) => !isDispatchedStatus(i.status)).length;
+  const pendingCount = displayedInterns.filter(
+    (i) => !isDispatchedStatus(i.status) && !i.revoked && !blockedEmailsSet.has(i.email.trim().toLowerCase())
+  ).length;
   const unreadAdminCount = adminNotifications.filter((n) => !n.read).length;
   const localUnsyncedCount = interns.filter((i) => i.id.startsWith('local_')).length;
 
@@ -1375,8 +1732,17 @@ export default function App() {
       icon: <Bell className="w-4 h-4" />,
       count: unreadAdminCount > 0 ? unreadAdminCount : undefined,
     },
+    {
+      id: 'security',
+      label: 'Security',
+      shortLabel: 'Block',
+      icon: <ShieldBan className="w-4 h-4" />,
+      count: blockedUsers.length > 0 ? blockedUsers.length : undefined,
+    },
     { id: 'activity', label: 'Activity', shortLabel: 'Log', icon: <History className="w-4 h-4" /> },
   ];
+
+  const bottomNavItems = navItems.filter((item) => item.id !== 'security');
 
   const viewTitles: Record<AppView, { title: string; subtitle: string }> = {
     interns: {
@@ -1395,9 +1761,13 @@ export default function App() {
       title: 'Notifications',
       subtitle: 'Real-time alerts whenever learners sign in, view, download, acknowledge, accept, or ask questions.',
     },
+    security: {
+      title: 'Security & Blocked Users',
+      subtitle: 'Block suspicious or unauthorized Google accounts, revoke offer access, and review active safeguards.',
+    },
     activity: {
       title: 'Activity',
-      subtitle: 'Audit trail of added interns, exports, and sent offers.',
+      subtitle: 'Audit trail of added interns, exports, blocks, and sent offers.',
     },
   };
 
@@ -1452,6 +1822,7 @@ export default function App() {
           offer={learnerOffer}
           notifications={learnerNotifications}
           loading={learnerLoading}
+          blockedRecord={learnerBlocked}
           onSignOut={handleSignOut}
           onDownloadPdf={handleLearnerDownloadPdf}
           onAcknowledge={handleLearnerAcknowledge}
@@ -1776,6 +2147,7 @@ export default function App() {
                 interns={displayedInterns}
                 template={template}
                 loading={dataLoading}
+                blockedEmails={blockedEmailsSet}
                 onQuickAdd={handleQuickAdd}
                 onOpenBulkModal={() => setBulkModalOpen(true)}
                 onSelectIntern={(intern) => setActiveInternId(intern.id)}
@@ -1795,6 +2167,7 @@ export default function App() {
                   setDispatchFocusIds(list.map((i) => i.id));
                   setView('dispatch');
                 }}
+                onToggleBlockIntern={handleToggleBlockIntern}
               />
             )}
 
@@ -1829,10 +2202,30 @@ export default function App() {
               <NotificationsView
                 notifications={adminNotifications}
                 loading={dataLoading && adminNotifications.length === 0}
+                blockedEmails={blockedEmailsSet}
                 onMarkRead={(id) => handleMarkNotifRead(id, true)}
                 onMarkAllRead={() =>
                   handleMarkAllNotifsRead(ADMIN_EMAIL, adminNotifications, true)
                 }
+                onBlockUser={(email, name, reason) => {
+                  void handleBlockEmail(email, name, reason);
+                }}
+                onUnblockUser={(email) => {
+                  void handleUnblockEmail(email);
+                }}
+                onOpenSecurity={() => setView('security')}
+              />
+            )}
+
+            {view === 'security' && (
+              <SecurityView
+                blockedUsers={blockedUsers}
+                interns={displayedInterns}
+                notifications={adminNotifications}
+                rulesCopied={rulesCopied}
+                onBlockEmail={handleBlockEmail}
+                onUnblockEmail={handleUnblockEmail}
+                onCopyRules={handleCopyRules}
               />
             )}
 
@@ -1848,7 +2241,7 @@ export default function App() {
           className="lg:hidden fixed inset-x-0 bottom-0 z-30 bg-white border-t border-[#E2E8F0] grid grid-cols-5 no-print"
           style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
         >
-          {navItems.map((item) => {
+          {bottomNavItems.map((item) => {
             const active = view === item.id;
             return (
               <button
@@ -1889,11 +2282,20 @@ export default function App() {
         <InternDetailDrawer
           intern={activeIntern}
           template={template}
+          isBlocked={
+            activeIntern
+              ? Boolean(
+                  activeIntern.revoked ||
+                    blockedEmailsSet.has(activeIntern.email.trim().toLowerCase())
+                )
+              : false
+          }
           onClose={() => setActiveInternId(null)}
           onDownloadPdf={handleDownloadPdf}
           onMarkSent={handleMarkSent}
           onSaveOverrides={handleSaveOverrides}
           onRequestDelete={(intern) => setDeleteTargets([intern])}
+          onToggleBlock={handleToggleBlockIntern}
           onEmailAction={handleEmailAction}
         />
 

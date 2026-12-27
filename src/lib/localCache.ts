@@ -1,6 +1,7 @@
 import {
   ActivityEntry,
   AppNotification,
+  BlockedUserRecord,
   InternRecord,
   OfferTemplate,
   SharedOfferRecord,
@@ -14,6 +15,7 @@ function key(uid: string, bucket: 'template' | 'interns' | 'activity'): string {
 
 const SHARED_OFFERS_KEY = `offerdesk_${STORAGE_VERSION}_shared_offers`;
 const SHARED_NOTIFS_KEY = `offerdesk_${STORAGE_VERSION}_shared_notifications`;
+const BLOCKED_USERS_KEY = `offerdesk_${STORAGE_VERSION}_blocked_users`;
 
 export function loadLocalTemplate(uid: string): OfferTemplate | null {
   try {
@@ -160,6 +162,38 @@ export function markAllLocalNotificationsRead(email: string): void {
       n.recipientEmail.trim().toLowerCase() === clean ? { ...n, read: true } : n
     );
     localStorage.setItem(SHARED_NOTIFS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore quota failures
+  }
+}
+
+export function loadLocalBlockedUsers(): Record<string, BlockedUserRecord> {
+  try {
+    const raw = localStorage.getItem(BLOCKED_USERS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, BlockedUserRecord>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function upsertLocalBlockedUser(entry: BlockedUserRecord): void {
+  try {
+    const clean = entry.email.trim().toLowerCase();
+    const map = loadLocalBlockedUsers();
+    map[clean] = { ...entry, email: clean };
+    localStorage.setItem(BLOCKED_USERS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore quota failures
+  }
+}
+
+export function removeLocalBlockedUser(email: string): void {
+  try {
+    const clean = email.trim().toLowerCase();
+    const map = loadLocalBlockedUsers();
+    delete map[clean];
+    localStorage.setItem(BLOCKED_USERS_KEY, JSON.stringify(map));
   } catch {
     // Ignore quota failures
   }

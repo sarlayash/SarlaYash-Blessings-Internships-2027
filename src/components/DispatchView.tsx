@@ -84,15 +84,15 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
     if (focusedSet.size > 0) {
       return interns.filter((i) => focusedSet.has(i.id));
     }
-    return showAll ? interns : interns.filter((i) => !isDispatched(i.status));
+    return showAll ? interns : interns.filter((i) => !isDispatched(i.status) && !i.revoked);
   }, [interns, showAll, focusedSet]);
 
   const safeIndex = queue.length > 0 ? Math.min(activeIndex, queue.length - 1) : 0;
   const activeIntern = queue[safeIndex] || null;
 
-  const sentCount = interns.filter((i) => isDispatched(i.status)).length;
-  const pendingCount = interns.length - sentCount;
-  const unsentInQueue = queue.filter((i) => !isDispatched(i.status));
+  const sentCount = interns.filter((i) => isDispatched(i.status) && !i.revoked).length;
+  const pendingCount = interns.filter((i) => !isDispatched(i.status) && !i.revoked).length;
+  const unsentInQueue = queue.filter((i) => !isDispatched(i.status) && !i.revoked);
 
   const copyText = async (
     value: string,
@@ -377,7 +377,9 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
                       <td className="py-3 px-3 whitespace-nowrap">
                         <div
                           className={`text-[12.5px] font-medium ${
-                            item.status === 'accepted'
+                            item.revoked
+                              ? 'text-[#991B1B] font-semibold'
+                              : item.status === 'accepted'
                               ? 'text-[#15803D] font-semibold'
                               : item.status === 'acknowledged'
                               ? 'text-[#0369A1]'
@@ -388,7 +390,9 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
                               : 'text-[#B45309]'
                           }`}
                         >
-                          {item.status === 'accepted'
+                          {item.revoked
+                            ? 'Blocked'
+                            : item.status === 'accepted'
                             ? 'Accepted'
                             : item.status === 'acknowledged'
                             ? 'Acknowledged'
@@ -398,7 +402,7 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
                             ? 'PDF Ready'
                             : 'Pending'}
                         </div>
-                        {item.emailOpenedAt && (
+                        {item.emailOpenedAt && !item.revoked && (
                           <div className="text-[11px] text-[#64748B]">
                             Draft opened {formatShortDateTime(item.emailOpenedAt)}
                           </div>
@@ -417,45 +421,53 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
                             <Eye className="w-3.5 h-3.5" />
                             Preview
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => onDownloadPdf(item)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded hover:bg-[#F8FAFC] cursor-pointer"
-                            title={`Download ${getOfferPdfFilename(rowOffer)}`}
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            PDF
-                          </button>
-                          <a
-                            href={rowGmail}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={() => onEmailAction(item, 'gmail')}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 text-[12px] font-medium text-white bg-[#0F172A] rounded hover:bg-[#1E293B]"
-                          >
-                            <Send className="w-3.5 h-3.5" />
-                            Send Gmail
-                          </a>
-                          {!rowMailtoLong && (
-                            <a
-                              href={rowMailto}
-                              onClick={() => onEmailAction(item, 'mailto')}
-                              className="p-1.5 text-[#475569] hover:text-[#0F172A] border border-[#CBD5E1] rounded hover:bg-[#F8FAFC]"
-                              title="Open in desktop Mail app"
-                              aria-label={`Open mail app draft for ${item.name}`}
-                            >
-                              <Mail className="w-3.5 h-3.5" />
-                            </a>
-                          )}
-                          {!isDispatched(item.status) && (
-                            <button
-                              type="button"
-                              onClick={() => onMarkSent(item)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium text-[#15803D] bg-[#F0FDF4] border border-[#BBF7D0] rounded hover:bg-[#DCFCE7] cursor-pointer"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              Sent
-                            </button>
+                          {!item.revoked ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onDownloadPdf(item)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded hover:bg-[#F8FAFC] cursor-pointer"
+                                title={`Download ${getOfferPdfFilename(rowOffer)}`}
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                PDF
+                              </button>
+                              <a
+                                href={rowGmail}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={() => onEmailAction(item, 'gmail')}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 text-[12px] font-medium text-white bg-[#0F172A] rounded hover:bg-[#1E293B]"
+                              >
+                                <Send className="w-3.5 h-3.5" />
+                                Send Gmail
+                              </a>
+                              {!rowMailtoLong && (
+                                <a
+                                  href={rowMailto}
+                                  onClick={() => onEmailAction(item, 'mailto')}
+                                  className="p-1.5 text-[#475569] hover:text-[#0F172A] border border-[#CBD5E1] rounded hover:bg-[#F8FAFC]"
+                                  title="Open in desktop Mail app"
+                                  aria-label={`Open mail app draft for ${item.name}`}
+                                >
+                                  <Mail className="w-3.5 h-3.5" />
+                                </a>
+                              )}
+                              {!isDispatched(item.status) && (
+                                <button
+                                  type="button"
+                                  onClick={() => onMarkSent(item)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium text-[#15803D] bg-[#F0FDF4] border border-[#BBF7D0] rounded hover:bg-[#DCFCE7] cursor-pointer"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  Sent
+                                </button>
+                              )}
+                            </>
+                          ) : (
+                            <span className="px-2.5 py-1 text-[11.5px] font-medium text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded">
+                              Dispatch paused
+                            </span>
                           )}
                         </div>
                       </td>
@@ -491,111 +503,124 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-2.5 pt-2 border-t border-[#E2E8F0]">
-                <button
-                  type="button"
-                  onClick={() => onDownloadPdf(activeIntern!)}
-                  className="w-full h-[40px] px-4 inline-flex items-center justify-center gap-2 text-[13px] font-medium text-[#0F172A] bg-[#F1F5F9] border border-[#CBD5E1] rounded-md hover:bg-[#E2E8F0] transition-colors cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                  1. Download Offer PDF
-                </button>
-                <div className="text-[11px] font-mono text-[#64748B] text-center truncate px-1">
-                  {pdfFilename}
-                </div>
-
-                <a
-                  href={gmailHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => onEmailAction(activeIntern!, 'gmail')}
-                  className="w-full h-[42px] px-4 inline-flex items-center justify-center gap-2 text-[13px] font-semibold text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] transition-colors"
-                >
-                  <Send className="w-4 h-4" />
-                  2. Send via Gmail
-                </a>
-                <div className="text-[11px] text-[#64748B] text-center">
-                  Opens <span className="font-mono">{ADMIN_EMAIL}</span> — attach the PDF and click Send
-                </div>
-
-                <a
-                  href={mailtoHref}
-                  onClick={() => onEmailAction(activeIntern!, 'mailto')}
-                  className="w-full h-[38px] px-4 inline-flex items-center justify-center gap-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors"
-                >
-                  <Mail className="w-4 h-4" />
-                  Open in Default Mail App
-                </a>
-
-                {mailtoTooLong && (
-                  <div className="flex items-start gap-2 px-3 py-2 bg-[#FFFBEB] border border-[#FDE68A] rounded text-[11.5px] text-[#92400E]">
-                    <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-                    <span>
-                      Your email body is long — some desktop mail apps trim it. Prefer <strong>Send via Gmail</strong> or <strong>Copy Body</strong>.
-                    </span>
+              {activeIntern!.revoked ? (
+                <div className="pt-3 border-t border-[#FECACA] space-y-2">
+                  <div className="px-3.5 py-3 bg-[#FEF2F2] border border-[#FECACA] rounded-md text-[12.5px] text-[#991B1B]">
+                    <div className="font-semibold">This user is blocked &amp; offer is revoked</div>
+                    <p className="mt-1 leading-relaxed text-[#7F1D1D]">
+                      Email dispatch and PDF download are paused. Unblock this user from Security or Interns to restore access.
+                    </p>
                   </div>
-                )}
-
-                <div className="grid grid-cols-3 gap-1.5 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => copyText(offer.email, 'email', activeIntern!)}
-                    className="h-[34px] px-2 inline-flex items-center justify-center gap-1 text-[11.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] cursor-pointer"
-                  >
-                    {copied === 'email' ? (
-                      <Check className="w-3.5 h-3.5 text-[#15803D]" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    {copied === 'email' ? 'Copied' : 'Email'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => copyText(offer.emailSubject, 'subject', activeIntern!)}
-                    className="h-[34px] px-2 inline-flex items-center justify-center gap-1 text-[11.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] cursor-pointer"
-                  >
-                    {copied === 'subject' ? (
-                      <Check className="w-3.5 h-3.5 text-[#15803D]" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    {copied === 'subject' ? 'Copied' : 'Subject'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => copyText(offer.emailBody, 'body', activeIntern!)}
-                    className="h-[34px] px-2 inline-flex items-center justify-center gap-1 text-[11.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] cursor-pointer"
-                  >
-                    {copied === 'body' ? (
-                      <Check className="w-3.5 h-3.5 text-[#15803D]" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    {copied === 'body' ? 'Copied' : 'Body'}
-                  </button>
-                </div>
-              </div>
-
-              {!isDispatched(activeIntern!.status) ? (
-                <div className="pt-3 border-t border-[#E2E8F0]">
-                  <button
-                    type="button"
-                    onClick={() => handleMarkSentAndAdvance(activeIntern!)}
-                    className="w-full h-[40px] px-4 inline-flex items-center justify-center gap-2 text-[13px] font-medium text-white bg-[#15803D] rounded-md hover:bg-[#166534] transition-colors cursor-pointer"
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    {safeIndex < queue.length - 1 ? '3. Mark Sent & Next' : '3. Mark Sent'}
-                  </button>
                 </div>
               ) : (
-                <div className="pt-3 border-t border-[#E2E8F0] text-[13px] font-medium text-[#15803D] flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4" />
-                  {activeIntern!.status === 'accepted'
-                    ? 'Offer accepted by learner'
-                    : activeIntern!.status === 'acknowledged'
-                    ? 'Terms acknowledged by learner'
-                    : 'Marked as sent'}
-                </div>
+                <>
+                  <div className="space-y-2.5 pt-2 border-t border-[#E2E8F0]">
+                    <button
+                      type="button"
+                      onClick={() => onDownloadPdf(activeIntern!)}
+                      className="w-full h-[40px] px-4 inline-flex items-center justify-center gap-2 text-[13px] font-medium text-[#0F172A] bg-[#F1F5F9] border border-[#CBD5E1] rounded-md hover:bg-[#E2E8F0] transition-colors cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                      1. Download Offer PDF
+                    </button>
+                    <div className="text-[11px] font-mono text-[#64748B] text-center truncate px-1">
+                      {pdfFilename}
+                    </div>
+
+                    <a
+                      href={gmailHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => onEmailAction(activeIntern!, 'gmail')}
+                      className="w-full h-[42px] px-4 inline-flex items-center justify-center gap-2 text-[13px] font-semibold text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] transition-colors"
+                    >
+                      <Send className="w-4 h-4" />
+                      2. Send via Gmail
+                    </a>
+                    <div className="text-[11px] text-[#64748B] text-center">
+                      Opens <span className="font-mono">{ADMIN_EMAIL}</span> — attach the PDF and click Send
+                    </div>
+
+                    <a
+                      href={mailtoHref}
+                      onClick={() => onEmailAction(activeIntern!, 'mailto')}
+                      className="w-full h-[38px] px-4 inline-flex items-center justify-center gap-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors"
+                    >
+                      <Mail className="w-4 h-4" />
+                      Open in Default Mail App
+                    </a>
+
+                    {mailtoTooLong && (
+                      <div className="flex items-start gap-2 px-3 py-2 bg-[#FFFBEB] border border-[#FDE68A] rounded text-[11.5px] text-[#92400E]">
+                        <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                        <span>
+                          Your email body is long — some desktop mail apps trim it. Prefer <strong>Send via Gmail</strong> or <strong>Copy Body</strong>.
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-3 gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => copyText(offer.email, 'email', activeIntern!)}
+                        className="h-[34px] px-2 inline-flex items-center justify-center gap-1 text-[11.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] cursor-pointer"
+                      >
+                        {copied === 'email' ? (
+                          <Check className="w-3.5 h-3.5 text-[#15803D]" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        {copied === 'email' ? 'Copied' : 'Email'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyText(offer.emailSubject, 'subject', activeIntern!)}
+                        className="h-[34px] px-2 inline-flex items-center justify-center gap-1 text-[11.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] cursor-pointer"
+                      >
+                        {copied === 'subject' ? (
+                          <Check className="w-3.5 h-3.5 text-[#15803D]" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        {copied === 'subject' ? 'Copied' : 'Subject'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyText(offer.emailBody, 'body', activeIntern!)}
+                        className="h-[34px] px-2 inline-flex items-center justify-center gap-1 text-[11.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] cursor-pointer"
+                      >
+                        {copied === 'body' ? (
+                          <Check className="w-3.5 h-3.5 text-[#15803D]" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        {copied === 'body' ? 'Copied' : 'Body'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {!isDispatched(activeIntern!.status) ? (
+                    <div className="pt-3 border-t border-[#E2E8F0]">
+                      <button
+                        type="button"
+                        onClick={() => handleMarkSentAndAdvance(activeIntern!)}
+                        className="w-full h-[40px] px-4 inline-flex items-center justify-center gap-2 text-[13px] font-medium text-white bg-[#15803D] rounded-md hover:bg-[#166534] transition-colors cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        {safeIndex < queue.length - 1 ? '3. Mark Sent & Next' : '3. Mark Sent'}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="pt-3 border-t border-[#E2E8F0] text-[13px] font-medium text-[#15803D] flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4" />
+                      {activeIntern!.status === 'accepted'
+                        ? 'Offer accepted by learner'
+                        : activeIntern!.status === 'acknowledged'
+                        ? 'Terms acknowledged by learner'
+                        : 'Marked as sent'}
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -629,7 +654,9 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
                     </div>
                     <span
                       className={`text-[11.5px] font-medium shrink-0 ${
-                        item.status === 'accepted' || item.status === 'sent'
+                        item.revoked
+                          ? 'text-[#991B1B]'
+                          : item.status === 'accepted' || item.status === 'sent'
                           ? 'text-[#15803D]'
                           : item.status === 'acknowledged'
                           ? 'text-[#0369A1]'
@@ -638,7 +665,9 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
                           : 'text-[#B45309]'
                       }`}
                     >
-                      {item.status === 'accepted'
+                      {item.revoked
+                        ? 'Blocked'
+                        : item.status === 'accepted'
                         ? 'Accepted'
                         : item.status === 'acknowledged'
                         ? 'Ack.'

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Ban,
   Check,
   CheckCircle2,
   Copy,
@@ -8,6 +9,7 @@ import {
   Mail,
   Printer,
   Trash2,
+  Unlock,
   X,
 } from 'lucide-react';
 import {
@@ -25,6 +27,7 @@ import { OfferLetterPreview } from './OfferLetterPreview';
 interface InternDetailDrawerProps {
   intern: InternRecord | null;
   template: OfferTemplate;
+  isBlocked: boolean;
   onClose: () => void;
   onDownloadPdf: (intern: InternRecord) => Promise<void>;
   onMarkSent: (intern: InternRecord) => Promise<void>;
@@ -33,17 +36,20 @@ interface InternDetailDrawerProps {
     updates: Partial<Omit<InternRecord, 'id'>>
   ) => Promise<void>;
   onRequestDelete: (intern: InternRecord) => void;
+  onToggleBlock: (intern: InternRecord, block: boolean) => void;
   onEmailAction: (intern: InternRecord, channel: 'mailto' | 'gmail' | 'copy_body' | 'copy_subject') => void;
 }
 
 export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
   intern,
   template,
+  isBlocked,
   onClose,
   onDownloadPdf,
   onMarkSent,
   onSaveOverrides,
   onRequestDelete,
+  onToggleBlock,
   onEmailAction,
 }) => {
   const [tab, setTab] = useState<'preview' | 'email' | 'customize'>('preview');
@@ -237,7 +243,19 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
               <Printer className="w-3.5 h-3.5" />
               Print
             </button>
-            {!isDispatched && (
+            <button
+              type="button"
+              onClick={() => onToggleBlock(intern, !isBlocked)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium rounded-md border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                isBlocked
+                  ? 'text-[#15803D] bg-[#F0FDF4] border-[#BBF7D0] hover:bg-[#DCFCE7]'
+                  : 'text-[#991B1B] bg-[#FEF2F2] border-[#FECACA] hover:bg-[#FEE2E2]'
+              }`}
+            >
+              {isBlocked ? <Unlock className="w-3.5 h-3.5" /> : <Ban className="w-3.5 h-3.5" />}
+              {isBlocked ? 'Unblock User' : 'Block & Revoke'}
+            </button>
+            {!isDispatched && !isBlocked && (
               <button
                 type="button"
                 onClick={() => onMarkSent(intern)}
@@ -252,6 +270,20 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-6">
+          {isBlocked && (
+            <div className="max-w-[794px] mx-auto mb-5 bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-5 py-3.5 flex items-center justify-between gap-3 text-[13px] text-[#991B1B]">
+              <span>
+                <strong>Access Blocked &amp; Offer Revoked.</strong> This user cannot view, download, acknowledge, or accept this offer letter.
+              </span>
+              <button
+                type="button"
+                onClick={() => onToggleBlock(intern, false)}
+                className="px-3 py-1.5 text-[12px] font-medium text-[#15803D] bg-white border border-[#BBF7D0] rounded hover:bg-[#F0FDF4] cursor-pointer whitespace-nowrap"
+              >
+                Restore Access
+              </button>
+            </div>
+          )}
           {(intern.learnerLastSeenAt ||
             intern.acknowledgedAt ||
             intern.acceptedAt ||

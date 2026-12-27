@@ -19,6 +19,7 @@ import {
   ActivityAction,
   ActivityEntry,
   AppNotification,
+  BlockedUserRecord,
   InternRecord,
   OfferTemplate,
   SharedOfferRecord,
@@ -732,4 +733,117 @@ export async function markAllNotificationsReadCloud(notifications: AppNotificati
 
 export function getAdminRecipientEmail(): string {
   return ADMIN_EMAIL;
+}
+
+// --- Blocked users (`blocked_users/{emailLower}`) & offer revocation ---
+
+function blockedUserDocRef(email: string) {
+  return doc(db, 'blocked_users', email.trim().toLowerCase());
+}
+
+export async function blockUserEmail(entry: {
+  email: string;
+  name?: string;
+  reason?: string;
+  blockedBy: string;
+}): Promise<BlockedUserRecord> {
+  const emailLower = entry.email.trim().toLowerCase();
+  if (!emailLower || emailLower === ADMIN_EMAIL) {
+    throw new Error('Cannot block the administrator email address.');
+  }
+  const record: BlockedUserRecord = {
+    email: emailLower,
+    ...(entry.name ? { name: entry.name.trim().slice(0, 120) } : {}),
+    ...(entry.reason ? { reason: entry.reason.trim().slice(0, 300) } : {}),
+    blockedBy: entry.blockedBy.trim().toLowerCase(),
+    blockedAt: Date.now(),
+  };
+  const path = `blocked_users/${emailLower}`;
+  try {
+    await setDoc(blockedUserDocRef(emailLower), record);
+    return record;
+  } catch (error) {
+    console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.WRITE, path)));
+    throw error;
+  }
+}
+
+export async function unblockUserEmail(email: string): Promise<void> {
+  const emailLower = email.trim().toLowerCase();
+  if (!emailLower) return;
+  const path = `blocked_users/${emailLower}`;
+  try {
+    await deleteDoc(blockedUserDocRef(emailLower));
+  } catch (error) {
+    console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.DELETE, path)));
+    throw error;
+  }
+}
+
+export function subscribeBlockedUsers(
+  onData: (users: BlockedUserRecord[]) => void,
+  onError: (error: unknown) => void
+): () => void {
+  const path = 'blocked_users';
+  const q = query(collection(db, 'blocked_users'), limit(500));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows = snapshot.docs
+        .map((d) => d.data() as BlockedUserRecord)
+        .filter((r) => Boolean(r && r.email))
+        .sort((a, b) => (b.blockedAt || 0) - (a.blockedAt || 0));
+      onData(rows);
+    },
+    (error) => {
+      console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.LIST, path)));
+      onError(error);
+    }
+  );
+}
+
+export function subscribeIsEmailBlocked(
+  email: string,
+  onData: (blocked: BlockedUserRecord | null) => void,
+  onError: (error: unknown) => void
+): () => void {
+  const emailLower = email.trim().toLowerCase();
+  const path = `blocked_users/${emailLower}`;
+  return onSnapshot(
+    blockedUserDocRef(emailLower),
+    (snap) => {
+      onData(snap.exists() ? (snap.data() as BlockedUserRecord) : null);
+    },
+    (error) => {
+      console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.GET, path)));
+      onError(error);
+    }
+  );
+}
+
+export async function setOfferRevokedState(
+  adminUid: string,
+  intern: InternRecord,
+  revoked: boolean,
+  reason?: string
+): Promise<void> {
+  const emailLower = intern.email.trim().toLowerCase();
+  const now = Date.now();
+  const patch = revoked
+    ? {
+        revoked: true,
+        revokedAt: now,
+        revokedReason: (reason || 'Blocked by administrator').slice(0, 300),
+        updatedAt: now,
+      }
+    : {
+        revoked: false,
+        revokedAt: 0,
+        revokedReason: '',
+        updatedAt: now,
+      };
+  await Promise.allSettled([
+    updateDoc(doc(db, 'users', adminUid, 'interns', intern.id), patch),
+    updateDoc(sharedOfferDocRef(emailLower), patch),
+  ]);
 }

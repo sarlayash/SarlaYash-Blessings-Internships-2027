@@ -1,8 +1,8 @@
 rules_version = '2';
 
 // Role-based Firestore security rules for OfferDesk (sarlayash-mission-day-2).
-// Admin: kapilnarula27july@gmail.com (full access to settings, interns, offers, activity, notifications)
-// Learner: any verified Google account (can ONLY read/acknowledge/accept their OWN offer letter and read their OWN notifications)
+// Admin: kapilnarula27july@gmail.com (full access to settings, interns, offers, blocked_users, activity, notifications)
+// Learner: any verified, non-blocked Google account (can ONLY read/acknowledge/accept their OWN non-revoked offer letter and read their OWN notifications)
 // Apply in Firebase Console -> Firestore Database -> Rules -> Publish.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -21,6 +21,11 @@ service cloud.firestore {
       return isFixedAdmin() && request.auth.uid == userId;
     }
 
+    function isBlocked() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/blocked_users/$(request.auth.token.email.lower()));
+    }
+
     // Admin-private settings, intern master list, and audit log
     match /users/{userId}/settings/{docId} {
       allow read, write: if isAdminOwner(userId);
@@ -34,16 +39,33 @@ service cloud.firestore {
       allow read, write: if isAdminOwner(userId);
     }
 
-    // Shared offer records keyed by lowercase intern email.
-    // Admin manages all; a learner can ONLY read their own single document (no listing others!)
-    // and can ONLY update access/download/acknowledgment/acceptance fields.
-    match /offers/{emailLower} {
+    // Blocklist keyed by lowercase email.
+    // Admin manages all entries (and cannot accidentally block the admin email itself);
+    // a signed-in user may ONLY check whether their own email is blocked.
+    match /blocked_users/{emailLower} {
       allow get: if isFixedAdmin()
         || (isSignedIn() && request.auth.token.email.lower() == emailLower);
+      allow list, delete: if isFixedAdmin();
+      allow create, update: if isFixedAdmin()
+        && emailLower != 'kapilnarula27july@gmail.com'
+        && request.resource.data.email is string
+        && request.resource.data.email.lower() == emailLower;
+    }
+
+    // Shared offer records keyed by lowercase intern email.
+    // Blocked users and revoked offers are denied at the database layer.
+    match /offers/{emailLower} {
+      allow get: if isFixedAdmin()
+        || (isSignedIn()
+          && !isBlocked()
+          && request.auth.token.email.lower() == emailLower
+          && resource.data.get('revoked', false) != true);
       allow list, create, delete: if isFixedAdmin();
       allow update: if isFixedAdmin()
         || (isSignedIn()
+          && !isBlocked()
           && request.auth.token.email.lower() == emailLower
+          && resource.data.get('revoked', false) != true
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'status',
             'downloadCount',
@@ -57,26 +79,48 @@ service cloud.firestore {
             'learnerNote',
             'updatedAt'
           ])
-          && request.resource.data.status in ['ready', 'downloaded', 'sent', 'acknowledged', 'accepted']);
+          && request.resource.data.status in ['ready', 'downloaded', 'sent', 'acknowledged', 'accepted']
+          && (resource.data.status != 'accepted' || request.resource.data.status == 'accepted')
+          && request.resource.data.get('downloadCount', 0) >= resource.data.get('downloadCount', 0)
+          && request.resource.data.get('learnerViewCount', 0) >= resource.data.get('learnerViewCount', 0)
+          && (!('acceptedSignature' in request.resource.data) || (request.resource.data.acceptedSignature is string && request.resource.data.acceptedSignature.size() <= 120))
+          && (!('learnerNote' in request.resource.data) || (request.resource.data.learnerNote is string && request.resource.data.learnerNote.size() <= 600)));
     }
 
     // In-app notifications for both admin and learners.
-    // Admin can send notifications to anyone; learners can only notify the admin
-    // or log a confirmation to themselves, and can only mark their own notifications read.
+    // Blocked users cannot create or read notifications; all learner payloads are length-bounded
+    // and restricted to valid event types targeting only the admin or themselves.
     match /notifications/{notifId} {
       allow create: if isFixedAdmin()
         || (isSignedIn()
+          && !isBlocked()
           && request.resource.data.actorEmail.lower() == request.auth.token.email.lower()
           && request.resource.data.recipientEmail is string
           && request.resource.data.read == false
+          && request.resource.data.title is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.title.size() <= 140
+          && request.resource.data.message is string
+          && request.resource.data.message.size() <= 600
+          && request.resource.data.type in [
+            'learner_signin',
+            'offer_viewed',
+            'offer_downloaded',
+            'offer_acknowledged',
+            'offer_accepted',
+            'learner_question'
+          ]
           && (
             request.resource.data.recipientEmail.lower() == 'kapilnarula27july@gmail.com'
             || request.resource.data.recipientEmail.lower() == request.auth.token.email.lower()
           ));
       allow read: if isFixedAdmin()
-        || (isSignedIn() && resource.data.recipientEmail.lower() == request.auth.token.email.lower());
+        || (isSignedIn()
+          && !isBlocked()
+          && resource.data.recipientEmail.lower() == request.auth.token.email.lower());
       allow update: if isFixedAdmin()
         || (isSignedIn()
+          && !isBlocked()
           && resource.data.recipientEmail.lower() == request.auth.token.email.lower()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']));
       allow delete: if isFixedAdmin();

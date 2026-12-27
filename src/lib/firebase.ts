@@ -118,6 +118,11 @@ service cloud.firestore {
       return isFixedAdmin() && request.auth.uid == userId;
     }
 
+    function isBlocked() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/blocked_users/$(request.auth.token.email.lower()));
+    }
+
     match /users/{userId}/settings/{docId} {
       allow read, write: if isAdminOwner(userId);
     }
@@ -130,13 +135,28 @@ service cloud.firestore {
       allow read, write: if isAdminOwner(userId);
     }
 
-    match /offers/{emailLower} {
+    match /blocked_users/{emailLower} {
       allow get: if isFixedAdmin()
         || (isSignedIn() && request.auth.token.email.lower() == emailLower);
+      allow list, delete: if isFixedAdmin();
+      allow create, update: if isFixedAdmin()
+        && emailLower != '${ADMIN_EMAIL}'
+        && request.resource.data.email is string
+        && request.resource.data.email.lower() == emailLower;
+    }
+
+    match /offers/{emailLower} {
+      allow get: if isFixedAdmin()
+        || (isSignedIn()
+          && !isBlocked()
+          && request.auth.token.email.lower() == emailLower
+          && resource.data.get('revoked', false) != true);
       allow list, create, delete: if isFixedAdmin();
       allow update: if isFixedAdmin()
         || (isSignedIn()
+          && !isBlocked()
           && request.auth.token.email.lower() == emailLower
+          && resource.data.get('revoked', false) != true
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'status',
             'downloadCount',
@@ -150,23 +170,45 @@ service cloud.firestore {
             'learnerNote',
             'updatedAt'
           ])
-          && request.resource.data.status in ['ready', 'downloaded', 'sent', 'acknowledged', 'accepted']);
+          && request.resource.data.status in ['ready', 'downloaded', 'sent', 'acknowledged', 'accepted']
+          && (resource.data.status != 'accepted' || request.resource.data.status == 'accepted')
+          && request.resource.data.get('downloadCount', 0) >= resource.data.get('downloadCount', 0)
+          && request.resource.data.get('learnerViewCount', 0) >= resource.data.get('learnerViewCount', 0)
+          && (!('acceptedSignature' in request.resource.data) || (request.resource.data.acceptedSignature is string && request.resource.data.acceptedSignature.size() <= 120))
+          && (!('learnerNote' in request.resource.data) || (request.resource.data.learnerNote is string && request.resource.data.learnerNote.size() <= 600)));
     }
 
     match /notifications/{notifId} {
       allow create: if isFixedAdmin()
         || (isSignedIn()
+          && !isBlocked()
           && request.resource.data.actorEmail.lower() == request.auth.token.email.lower()
           && request.resource.data.recipientEmail is string
           && request.resource.data.read == false
+          && request.resource.data.title is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.title.size() <= 140
+          && request.resource.data.message is string
+          && request.resource.data.message.size() <= 600
+          && request.resource.data.type in [
+            'learner_signin',
+            'offer_viewed',
+            'offer_downloaded',
+            'offer_acknowledged',
+            'offer_accepted',
+            'learner_question'
+          ]
           && (
             request.resource.data.recipientEmail.lower() == '${ADMIN_EMAIL}'
             || request.resource.data.recipientEmail.lower() == request.auth.token.email.lower()
           ));
       allow read: if isFixedAdmin()
-        || (isSignedIn() && resource.data.recipientEmail.lower() == request.auth.token.email.lower());
+        || (isSignedIn()
+          && !isBlocked()
+          && resource.data.recipientEmail.lower() == request.auth.token.email.lower());
       allow update: if isFixedAdmin()
         || (isSignedIn()
+          && !isBlocked()
           && resource.data.recipientEmail.lower() == request.auth.token.email.lower()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']));
       allow delete: if isFixedAdmin();

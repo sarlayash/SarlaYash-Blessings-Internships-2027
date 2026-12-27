@@ -1,0 +1,433 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Ban,
+  Check,
+  Copy,
+  ExternalLink,
+  ShieldCheck,
+  Unlock,
+  UserX,
+} from 'lucide-react';
+import { EMAIL_REGEX, formatShortDateTime } from '../lib/defaults';
+import { ADMIN_EMAIL } from '../lib/firebase';
+import { AppNotification, BlockedUserRecord, InternRecord } from '../types';
+
+interface SecurityViewProps {
+  blockedUsers: BlockedUserRecord[];
+  interns: InternRecord[];
+  notifications: AppNotification[];
+  rulesCopied: boolean;
+  onBlockEmail: (email: string, name?: string, reason?: string) => Promise<void>;
+  onUnblockEmail: (email: string) => Promise<void>;
+  onCopyRules: () => void;
+}
+
+export const SecurityView: React.FC<SecurityViewProps> = ({
+  blockedUsers,
+  interns,
+  notifications,
+  rulesCopied,
+  onBlockEmail,
+  onUnblockEmail,
+  onCopyRules,
+}) => {
+  const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
+  const [reason, setReason] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busyEmail, setBusyEmail] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const blockedSet = useMemo(
+    () => new Set(blockedUsers.map((b) => b.email.trim().toLowerCase())),
+    [blockedUsers]
+  );
+
+  const revokedCount = useMemo(
+    () => interns.filter((i) => i.revoked).length,
+    [interns]
+  );
+
+  // Deduplicate recent learner sign-ins & interactions by email so admin can spot & block fake users instantly
+  const recentActors = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        email: string;
+        name: string;
+        lastAt: number;
+        lastEvent: string;
+        eventCount: number;
+        hasOffer: boolean;
+        offerRef?: string;
+      }
+    >();
+    const offerEmails = new Set(interns.map((i) => i.email.trim().toLowerCase()));
+
+    notifications.forEach((n) => {
+      const actorEmail = (n.actorEmail || '').trim().toLowerCase();
+      if (!actorEmail || actorEmail === ADMIN_EMAIL) return;
+      const existing = map.get(actorEmail);
+      if (!existing) {
+        map.set(actorEmail, {
+          email: actorEmail,
+          name: n.actorName || actorEmail,
+          lastAt: n.createdAt || 0,
+          lastEvent: n.title,
+          eventCount: 1,
+          hasOffer: offerEmails.has(actorEmail),
+          offerRef: n.offerRef,
+        });
+      } else {
+        existing.eventCount += 1;
+        if ((n.createdAt || 0) > existing.lastAt) {
+          existing.lastAt = n.createdAt || 0;
+          existing.lastEvent = n.title;
+          existing.name = n.actorName || existing.name;
+        }
+        if (n.offerRef && !existing.offerRef) existing.offerRef = n.offerRef;
+      }
+    });
+
+    return Array.from(map.values()).sort((a, b) => b.lastAt - a.lastAt);
+  }, [notifications, interns]);
+
+  const handleManualBlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanEmail = email.trim().toLowerCase();
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      setFormError('Enter a valid email address to block.');
+      return;
+    }
+    if (cleanEmail === ADMIN_EMAIL) {
+      setFormError('You cannot block the administrator email address.');
+      return;
+    }
+    if (blockedSet.has(cleanEmail)) {
+      setFormError('This email address is already blocked.');
+      return;
+    }
+    setFormError(null);
+    setSubmitting(true);
+    try {
+      await onBlockEmail(cleanEmail, name.trim() || undefined, reason.trim() || undefined);
+      setEmail('');
+      setName('');
+      setReason('');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleToggleBlock = async (targetEmail: string, targetName?: string, blockReason?: string) => {
+    setBusyEmail(targetEmail);
+    try {
+      if (blockedSet.has(targetEmail)) {
+        await onUnblockEmail(targetEmail);
+      } else {
+        await onBlockEmail(targetEmail, targetName, blockReason);
+      }
+    } finally {
+      setBusyEmail(null);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* KPI summary strip */}
+      <section className="bg-white border border-[#E2E8F0] rounded-lg grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#E2E8F0]">
+        <div className="px-5 py-4">
+          <div className="text-[12.5px] text-[#64748B]">Blocked users</div>
+          <div className="text-[26px] font-bold text-[#991B1B] tabular-nums mt-0.5 leading-tight font-display">
+            {blockedUsers.length}
+          </div>
+        </div>
+        <div className="px-5 py-4">
+          <div className="text-[12.5px] text-[#64748B]">Revoked offers</div>
+          <div className="text-[26px] font-bold text-[#B45309] tabular-nums mt-0.5 leading-tight font-display">
+            {revokedCount}
+          </div>
+        </div>
+        <div className="px-5 py-4">
+          <div className="text-[12.5px] text-[#64748B]">Issued interns</div>
+          <div className="text-[26px] font-bold text-[#0F172A] tabular-nums mt-0.5 leading-tight font-display">
+            {interns.length}
+          </div>
+        </div>
+        <div className="px-5 py-4">
+          <div className="text-[12.5px] text-[#64748B]">Tracked sign-ins</div>
+          <div className="text-[26px] font-bold text-[#1E3A8A] tabular-nums mt-0.5 leading-tight font-display">
+            {recentActors.length}
+          </div>
+        </div>
+      </section>
+
+      {/* Manual Block Form */}
+      <section className="bg-white border border-[#E2E8F0] rounded-lg p-5 space-y-4">
+        <div>
+          <h2 className="text-[15px] font-semibold text-[#0F172A]">
+            Block a user or fake email
+          </h2>
+          <p className="text-[12.5px] text-[#64748B] mt-0.5">
+            Blocked accounts immediately lose access to view offers, download PDFs, accept terms, or send alerts — even if they already signed in earlier.
+          </p>
+        </div>
+
+        <form onSubmit={handleManualBlock} className="grid md:grid-cols-[1.2fr_1fr_1.3fr_auto] gap-3 items-start">
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (formError) setFormError(null);
+            }}
+            placeholder="suspicious-user@gmail.com"
+            aria-label="Email address to block"
+            className="w-full h-[40px] px-3.5 text-[13.5px] bg-[#F8FAFC] border border-[#CBD5E1] rounded-md text-[#0F172A] placeholder:text-[#94A3B8] focus:bg-white focus:border-[#991B1B] focus:outline-none focus:ring-2 focus:ring-[#991B1B]/15"
+          />
+          <input
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Name (optional)"
+            aria-label="Name of user to block"
+            className="w-full h-[40px] px-3.5 text-[13.5px] bg-[#F8FAFC] border border-[#CBD5E1] rounded-md text-[#0F172A] placeholder:text-[#94A3B8] focus:bg-white focus:border-[#991B1B] focus:outline-none focus:ring-2 focus:ring-[#991B1B]/15"
+          />
+          <input
+            type="text"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Reason (e.g. Fake profile / spam)"
+            aria-label="Reason for blocking"
+            className="w-full h-[40px] px-3.5 text-[13.5px] bg-[#F8FAFC] border border-[#CBD5E1] rounded-md text-[#0F172A] placeholder:text-[#94A3B8] focus:bg-white focus:border-[#991B1B] focus:outline-none focus:ring-2 focus:ring-[#991B1B]/15"
+          />
+          <button
+            type="submit"
+            disabled={submitting}
+            className="h-[40px] px-4 inline-flex items-center justify-center gap-1.5 text-[13px] font-medium text-white bg-[#991B1B] rounded-md hover:bg-[#7F1D1D] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+          >
+            <Ban className="w-4 h-4" />
+            {submitting ? 'Blocking…' : 'Block User'}
+          </button>
+        </form>
+
+        {formError && (
+          <p className="text-[12.5px] text-[#B91C1C]" role="alert">
+            {formError}
+          </p>
+        )}
+      </section>
+
+      {/* Blocked Users List */}
+      <section className="bg-white border border-[#E2E8F0] rounded-lg overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-[#E2E8F0] flex items-center justify-between gap-3">
+          <h2 className="text-[14.5px] font-semibold text-[#0F172A]">
+            Blocked Accounts ({blockedUsers.length})
+          </h2>
+        </div>
+
+        {blockedUsers.length === 0 ? (
+          <div className="px-6 py-12 text-center">
+            <ShieldCheck className="w-8 h-8 text-[#15803D] mx-auto mb-2" />
+            <div className="text-[14.5px] font-semibold text-[#0F172A]">No blocked accounts</div>
+            <p className="text-[13px] text-[#64748B] mt-1 max-w-md mx-auto">
+              Only verified Google users with an issued offer can view or download a letter. Use the form above or click Block on any alert or intern row.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-[13px]">
+              <thead>
+                <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[12px] font-medium text-[#64748B]">
+                  <th className="py-2.5 pl-5 pr-3">Account</th>
+                  <th className="py-2.5 px-3">Reason</th>
+                  <th className="py-2.5 px-3">Blocked</th>
+                  <th className="py-2.5 pl-3 pr-5 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F1F5F9]">
+                {blockedUsers.map((entry) => (
+                  <tr key={entry.email} className="hover:bg-[#F8FAFC]">
+                    <td className="py-3 pl-5 pr-3">
+                      <div className="font-medium text-[#0F172A]">
+                        {entry.name || entry.email}
+                      </div>
+                      <div className="text-[12px] font-mono text-[#64748B]">{entry.email}</div>
+                    </td>
+                    <td className="py-3 px-3 text-[#475569]">
+                      {entry.reason || 'Blocked by administrator'}
+                    </td>
+                    <td className="py-3 px-3 text-[12px] text-[#64748B] tabular-nums whitespace-nowrap">
+                      {formatShortDateTime(entry.blockedAt)}
+                    </td>
+                    <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        disabled={busyEmail === entry.email}
+                        onClick={() => handleToggleBlock(entry.email)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-[#15803D] bg-[#F0FDF4] border border-[#BBF7D0] rounded hover:bg-[#DCFCE7] cursor-pointer disabled:opacity-50"
+                      >
+                        <Unlock className="w-3.5 h-3.5" />
+                        Unblock
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Recent Sign-Ins & Learner Activity (quick triage for fake accounts) */}
+      <section className="bg-white border border-[#E2E8F0] rounded-lg overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-[#E2E8F0]">
+          <h2 className="text-[14.5px] font-semibold text-[#0F172A]">
+            Recent Learner Sign-Ins &amp; Access ({recentActors.length})
+          </h2>
+          <p className="text-[12px] text-[#64748B] mt-0.5">
+            Spot any uninvited or suspicious Google accounts that opened your link and block them in one click.
+          </p>
+        </div>
+
+        {recentActors.length === 0 ? (
+          <div className="px-6 py-10 text-center text-[13px] text-[#64748B]">
+            No learner sign-ins recorded yet.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-[13px]">
+              <thead>
+                <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[12px] font-medium text-[#64748B]">
+                  <th className="py-2.5 pl-5 pr-3">Account</th>
+                  <th className="py-2.5 px-3">Offer Status</th>
+                  <th className="py-2.5 px-3">Last Event</th>
+                  <th className="py-2.5 px-3 text-right">Last Seen</th>
+                  <th className="py-2.5 pl-3 pr-5 text-right">Access</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F1F5F9]">
+                {recentActors.map((actor) => {
+                  const isBlocked = blockedSet.has(actor.email);
+                  return (
+                    <tr key={actor.email} className="hover:bg-[#F8FAFC]">
+                      <td className="py-3 pl-5 pr-3">
+                        <div className="font-medium text-[#0F172A]">{actor.name}</div>
+                        <div className="text-[12px] font-mono text-[#64748B]">{actor.email}</div>
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        {isBlocked ? (
+                          <span className="text-[12px] font-semibold text-[#991B1B]">Blocked</span>
+                        ) : actor.hasOffer ? (
+                          <span className="text-[12px] font-medium text-[#15803D]">
+                            Issued{actor.offerRef ? ` · ${actor.offerRef}` : ''}
+                          </span>
+                        ) : (
+                          <span className="text-[12px] font-medium text-[#B45309]">
+                            No offer (Uninvited)
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-[#475569] max-w-[260px] truncate">
+                        {actor.lastEvent}
+                        <span className="text-[#94A3B8] text-[11.5px] ml-1.5">
+                          ({actor.eventCount})
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-right text-[12px] text-[#64748B] tabular-nums whitespace-nowrap">
+                        {formatShortDateTime(actor.lastAt)}
+                      </td>
+                      <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          disabled={busyEmail === actor.email}
+                          onClick={() =>
+                            handleToggleBlock(
+                              actor.email,
+                              actor.name,
+                              actor.hasOffer
+                                ? 'Revoked by administrator'
+                                : 'Uninvited or fake sign-up'
+                            )
+                          }
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium rounded border cursor-pointer disabled:opacity-50 ${
+                            isBlocked
+                              ? 'text-[#15803D] bg-[#F0FDF4] border-[#BBF7D0] hover:bg-[#DCFCE7]'
+                              : 'text-[#991B1B] bg-[#FEF2F2] border-[#FECACA] hover:bg-[#FEE2E2]'
+                          }`}
+                        >
+                          {isBlocked ? (
+                            <>
+                              <Unlock className="w-3.5 h-3.5" />
+                              Unblock
+                            </>
+                          ) : (
+                            <>
+                              <UserX className="w-3.5 h-3.5" />
+                              Block
+                            </>
+                          )}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Active Safeguards & Firestore Rules Action */}
+      <section className="bg-white border border-[#E2E8F0] rounded-lg p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-[14.5px] font-semibold text-[#0F172A]">
+              Active Protection Checklist
+            </h2>
+            <p className="text-[12.5px] text-[#64748B] mt-0.5">
+              Publish the updated Firestore rules in Firebase Console so blocking is enforced directly at the database level.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onCopyRules}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-white bg-[#0F172A] rounded hover:bg-[#1E293B] cursor-pointer"
+            >
+              {rulesCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              {rulesCopied ? 'Rules Copied' : 'Copy Firestore Rules'}
+            </button>
+            <a
+              href="https://console.firebase.google.com/project/sarlayash-mission-day-2/firestore/databases/-default-/rules"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded hover:bg-[#F8FAFC]"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              Open Firebase Rules
+            </a>
+          </div>
+        </div>
+
+        <ul className="grid sm:grid-cols-2 gap-2.5 text-[12.5px] text-[#334155]">
+          {[
+            'Google-verified email required before accessing OfferDesk',
+            'Learners can only view their own issued offer — never list others',
+            'Blocked emails cannot read offers, download PDFs, or send alerts',
+            'Revoked offers are immediately locked in both app and database',
+            'Question submissions are rate-limited to prevent inbox spam',
+            'Public QR verification masks emails so full addresses stay private',
+            'Admin controls are locked exclusively to kapilnarula27july@gmail.com',
+            'Accepted offers cannot be downgraded or altered by learners',
+          ].map((item) => (
+            <li key={item} className="flex items-start gap-2">
+              <ShieldCheck className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" />
+              <span>{item}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+};

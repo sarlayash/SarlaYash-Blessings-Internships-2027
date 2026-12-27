@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Ban,
   CheckCircle2,
   Download,
   Eye,
@@ -9,6 +10,7 @@ import {
   Search,
   Send,
   Trash2,
+  Unlock,
   Upload,
   FileSpreadsheet,
 } from 'lucide-react';
@@ -25,6 +27,7 @@ interface InternsViewProps {
   interns: InternRecord[];
   template: OfferTemplate;
   loading: boolean;
+  blockedEmails: Set<string>;
   onQuickAdd: (name: string, email: string) => Promise<void>;
   onOpenBulkModal: () => void;
   onSelectIntern: (intern: InternRecord) => void;
@@ -35,6 +38,7 @@ interface InternsViewProps {
   onStartDispatch: () => void;
   onSendIntern: (intern: InternRecord) => void;
   onSendSelected: (interns: InternRecord[]) => void;
+  onToggleBlockIntern: (intern: InternRecord, block: boolean) => void;
 }
 
 type StatusFilter = 'all' | InternStatus;
@@ -43,6 +47,7 @@ export const InternsView: React.FC<InternsViewProps> = ({
   interns,
   template,
   loading,
+  blockedEmails,
   onQuickAdd,
   onOpenBulkModal,
   onSelectIntern,
@@ -53,6 +58,7 @@ export const InternsView: React.FC<InternsViewProps> = ({
   onStartDispatch,
   onSendIntern,
   onSendSelected,
+  onToggleBlockIntern,
 }) => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -444,26 +450,31 @@ export const InternsView: React.FC<InternsViewProps> = ({
               <tbody className="divide-y divide-[#F1F5F9] text-[13px]">
                 {filtered.map((intern) => {
                   const resolved = resolveOfferForIntern(template, intern);
-                  const statusText =
-                    intern.status === 'accepted'
-                      ? 'Accepted'
-                      : intern.status === 'acknowledged'
-                      ? 'Acknowledged'
-                      : intern.status === 'sent'
-                      ? 'Sent'
-                      : intern.status === 'downloaded'
-                      ? 'Downloaded'
-                      : 'Ready';
-                  const statusClass =
-                    intern.status === 'accepted'
-                      ? 'text-[#15803D] font-semibold'
-                      : intern.status === 'acknowledged'
-                      ? 'text-[#0369A1]'
-                      : intern.status === 'sent'
-                      ? 'text-[#15803D]'
-                      : intern.status === 'downloaded'
-                      ? 'text-[#1E3A8A]'
-                      : 'text-[#B45309]';
+                  const isBlocked =
+                    Boolean(intern.revoked) ||
+                    blockedEmails.has(intern.email.trim().toLowerCase());
+                  const statusText = isBlocked
+                    ? 'Blocked'
+                    : intern.status === 'accepted'
+                    ? 'Accepted'
+                    : intern.status === 'acknowledged'
+                    ? 'Acknowledged'
+                    : intern.status === 'sent'
+                    ? 'Sent'
+                    : intern.status === 'downloaded'
+                    ? 'Downloaded'
+                    : 'Ready';
+                  const statusClass = isBlocked
+                    ? 'text-[#991B1B] font-semibold'
+                    : intern.status === 'accepted'
+                    ? 'text-[#15803D] font-semibold'
+                    : intern.status === 'acknowledged'
+                    ? 'text-[#0369A1]'
+                    : intern.status === 'sent'
+                    ? 'text-[#15803D]'
+                    : intern.status === 'downloaded'
+                    ? 'text-[#1E3A8A]'
+                    : 'text-[#B45309]';
 
                   return (
                     <tr
@@ -550,6 +561,19 @@ export const InternsView: React.FC<InternsViewProps> = ({
                             aria-label={`Preview and send email to ${intern.name}`}
                           >
                             <Mail className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onToggleBlockIntern(intern, !isBlocked)}
+                            className={`p-1.5 rounded transition-colors cursor-pointer ${
+                              isBlocked
+                                ? 'text-[#15803D] hover:bg-[#F0FDF4]'
+                                : 'text-[#94A3B8] hover:text-[#991B1B] hover:bg-[#FEF2F2]'
+                            }`}
+                            title={isBlocked ? 'Unblock & restore access' : 'Block & revoke offer'}
+                            aria-label={isBlocked ? `Unblock ${intern.name}` : `Block ${intern.name}`}
+                          >
+                            {isBlocked ? <Unlock className="w-4 h-4" /> : <Ban className="w-4 h-4" />}
                           </button>
                           <button
                             type="button"
