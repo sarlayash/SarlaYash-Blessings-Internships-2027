@@ -44,6 +44,16 @@ function detectImageFormat(dataUrl: string): 'PNG' | 'JPEG' | 'WEBP' {
   return 'PNG';
 }
 
+function sanitizePdfText(input: string): string {
+  return (input || '')
+    .replace(/₹\s?/g, 'Rs. ')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\u2013/g, '-')
+    .replace(/\u2014/g, ' - ')
+    .replace(/\u2026/g, '...');
+}
+
 export function buildOfferPdfDoc(offer: ResolvedOffer): jsPDF {
   const pdf = new jsPDF({
     orientation: 'portrait',
@@ -84,8 +94,8 @@ export function buildOfferPdfDoc(offer: ResolvedOffer): jsPDF {
     pdf.setTextColor(...inkMuted);
 
     const footerLeftParts = [offer.companyName, offer.companyWebsite, offer.companyEmail].filter(Boolean);
-    pdf.text(footerLeftParts.join('  ·  '), marginX, footerY);
-    pdf.text(`Ref: ${offer.offerRef}   ·   Page ${currentPage}`, pageWidth - marginX, footerY, {
+    pdf.text(sanitizePdfText(footerLeftParts.join('  ·  ')), marginX, footerY);
+    pdf.text(sanitizePdfText(`Ref: ${offer.offerRef}   ·   Page ${currentPage}`), pageWidth - marginX, footerY, {
       align: 'right',
     });
   };
@@ -103,8 +113,8 @@ export function buildOfferPdfDoc(offer: ResolvedOffer): jsPDF {
       pdf.setFont(bodyFont, 'normal');
       pdf.setFontSize(7.5);
       pdf.setTextColor(...inkMuted);
-      pdf.text(`${offer.companyName} — Offer Letter (${offer.name})`, marginX, 11.5);
-      pdf.text(offer.offerRef, pageWidth - marginX, 11.5, { align: 'right' });
+      pdf.text(sanitizePdfText(`${offer.companyName} - Offer Letter (${offer.name})`), marginX, 11.5);
+      pdf.text(sanitizePdfText(offer.offerRef), pageWidth - marginX, 11.5, { align: 'right' });
     }
   };
 
@@ -121,7 +131,7 @@ export function buildOfferPdfDoc(offer: ResolvedOffer): jsPDF {
     pdf.setFont(font, style);
     pdf.setFontSize(fontSize);
     pdf.setTextColor(...color);
-    const lines = pdf.splitTextToSize(text, maxWidth) as string[];
+    const lines = pdf.splitTextToSize(sanitizePdfText(text), maxWidth) as string[];
     for (const line of lines) {
       ensureSpace(lineHeightMm);
       pdf.text(line, x, y);
@@ -322,7 +332,7 @@ export function buildOfferPdfDoc(offer: ResolvedOffer): jsPDF {
     pdf.setFont(headingFont, 'bold');
     pdf.setFontSize(11);
     pdf.setTextColor(...accent);
-    pdf.text(offer.subjectLine, marginX, y);
+    pdf.text(sanitizePdfText(offer.subjectLine), marginX, y);
     y += 2;
     pdf.setDrawColor(...borderLight);
     pdf.setLineWidth(0.3);
@@ -334,7 +344,7 @@ export function buildOfferPdfDoc(offer: ResolvedOffer): jsPDF {
     pdf.setFont(headingFont, 'bold');
     pdf.setFontSize(10);
     pdf.setTextColor(...accent);
-    pdf.text(offer.subjectLine, marginX + 4, y + 1.2);
+    pdf.text(sanitizePdfText(offer.subjectLine), marginX + 4, y + 1.2);
     y += 11;
   }
 
@@ -345,21 +355,29 @@ export function buildOfferPdfDoc(offer: ResolvedOffer): jsPDF {
   writeWrapped(offer.openingParagraph, marginX, contentWidth, 9.7, 5.2, 'normal', inkPrimary);
   y += 3.5;
 
-  // --- KEY INTERNSHIP TERMS TABLE ---
+  // --- KEY INTERNSHIP TERMS TABLE (supports multi-line values cleanly) ---
   const rawSummaryRows: Array<[string, string]> = [
-    ['Position', offer.role],
-    ['Department', offer.department],
+    ['Program / Role', offer.role],
+    ['Focus Area', offer.department],
     ['Start Date', offer.startDateFormatted],
     ['Duration', offer.duration],
-    ['Work Mode', `${offer.workMode} — ${offer.location}`],
-    ['Stipend', offer.stipend],
-    ['Working Hours', offer.workingHours],
-    ['Reporting To', offer.reportingTo],
+    ['Work Mode', offer.workMode],
+    ['Daily Commitment', offer.workingHours],
+    ['Merit Stipend', offer.stipend],
+    ['Lead / Contact', offer.reportingTo],
   ];
   const summaryRows = rawSummaryRows.filter(([, val]) => Boolean(val && val.trim()));
 
-  const rowHeight = 6.6;
-  const tableHeight = summaryRows.length * rowHeight;
+  pdf.setFont(bodyFont, 'normal');
+  pdf.setFontSize(8.6);
+  const measuredRows = summaryRows.map(([label, value]) => {
+    const wrappedLines = pdf.splitTextToSize(sanitizePdfText(value), contentWidth - 46) as string[];
+    const lines = wrappedLines.length > 0 ? wrappedLines : [''];
+    const height = Math.max(6.6, lines.length * 4.2 + 2.6);
+    return { label, lines, height };
+  });
+
+  const tableHeight = measuredRows.reduce((sum, r) => sum + r.height, 0);
   ensureSpace(tableHeight + 10);
 
   pdf.setDrawColor(...borderLight);
@@ -370,11 +388,11 @@ export function buildOfferPdfDoc(offer: ResolvedOffer): jsPDF {
     pdf.line(marginX, y, pageWidth - marginX, y);
   }
 
-  summaryRows.forEach(([label, value], idx) => {
-    const rowY = y + idx * rowHeight;
+  let rowY = y;
+  measuredRows.forEach((row, idx) => {
     if (idx % 2 === 0 && !isEditorial) {
       pdf.setFillColor(248, 250, 252);
-      pdf.rect(marginX + 0.2, rowY + 0.2, contentWidth - 0.4, rowHeight - 0.3, 'F');
+      pdf.rect(marginX + 0.2, rowY + 0.2, contentWidth - 0.4, row.height - 0.3, 'F');
     }
     if (idx > 0) {
       pdf.setDrawColor(...borderLight);
@@ -383,15 +401,18 @@ export function buildOfferPdfDoc(offer: ResolvedOffer): jsPDF {
     }
 
     pdf.setFont(bodyFont, 'bold');
-    pdf.setFontSize(8.4);
+    pdf.setFontSize(8.3);
     pdf.setTextColor(...inkSecondary);
-    pdf.text(label, marginX + 3.5, rowY + 4.4);
+    pdf.text(row.label, marginX + 3.5, rowY + 4.4);
 
     pdf.setFont(bodyFont, 'normal');
-    pdf.setFontSize(8.7);
+    pdf.setFontSize(8.6);
     pdf.setTextColor(...inkPrimary);
-    const valLines = pdf.splitTextToSize(value, contentWidth - 46) as string[];
-    pdf.text(valLines[0] || '', marginX + 42, rowY + 4.4);
+    row.lines.forEach((line, lineIdx) => {
+      pdf.text(line, marginX + 42, rowY + 4.4 + lineIdx * 4.2);
+    });
+
+    rowY += row.height;
   });
 
   if (isEditorial) {
@@ -419,17 +440,17 @@ export function buildOfferPdfDoc(offer: ResolvedOffer): jsPDF {
 
     for (const bullet of offer.termsBullets) {
       pdf.setFont(bodyFont, 'normal');
-      pdf.setFontSize(9.3);
+      pdf.setFontSize(9.2);
       pdf.setTextColor(...inkPrimary);
-      const lines = pdf.splitTextToSize(bullet, contentWidth - 6) as string[];
-      ensureSpace(lines.length * 4.8 + 1.5);
+      const lines = pdf.splitTextToSize(sanitizePdfText(bullet), contentWidth - 6) as string[];
+      ensureSpace(lines.length * 4.7 + 1.5);
       pdf.setFillColor(...accent);
       pdf.circle(marginX + 1.6, y - 1.1, 0.75, 'F');
       lines.forEach((line) => {
         pdf.text(line, marginX + 5.2, y);
-        y += 4.8;
+        y += 4.7;
       });
-      y += 1;
+      y += 1.2;
     }
     y += 2;
   }
@@ -470,19 +491,19 @@ export function buildOfferPdfDoc(offer: ResolvedOffer): jsPDF {
   pdf.setFont(headingFont, 'bold');
   pdf.setFontSize(9.5);
   pdf.setTextColor(...inkPrimary);
-  pdf.text(offer.signatoryName, marginX, y);
-  pdf.text(`Accepted by: ${offer.name}`, pageWidth - marginX - 66, y);
+  pdf.text(sanitizePdfText(offer.signatoryName), marginX, y);
+  pdf.text(sanitizePdfText(`Accepted by: ${offer.name}`), pageWidth - marginX - 66, y);
   y += 4.3;
 
   pdf.setFont(bodyFont, 'normal');
   pdf.setFontSize(8.5);
   pdf.setTextColor(...inkSecondary);
-  pdf.text(offer.signatoryTitle, marginX, y);
+  pdf.text(sanitizePdfText(offer.signatoryTitle), marginX, y);
   pdf.text('Signature & Date', pageWidth - marginX - 66, y);
   y += 4;
 
   pdf.setTextColor(...inkMuted);
-  pdf.text(offer.companyName, marginX, y);
+  pdf.text(sanitizePdfText(offer.companyName), marginX, y);
 
   // Draw footer on final page
   drawFooter(pageNumber);

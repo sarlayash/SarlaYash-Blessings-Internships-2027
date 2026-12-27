@@ -114,6 +114,15 @@ export async function loadOrCreateTemplate(
     if (snap.exists()) {
       const defaults = createDefaultTemplate(adminName, adminEmail);
       const data = snap.data() as Partial<OfferTemplate>;
+      if (data.companyName === 'Your Organization Name') {
+        const upgraded: OfferTemplate = {
+          ...defaults,
+          nextSequence: Number(data.nextSequence) || 1,
+          logoDataUrl: data.logoDataUrl || localLogo || '',
+        };
+        await setDoc(ref, sanitizeTemplateForFirestore(upgraded));
+        return upgraded;
+      }
       return {
         ...defaults,
         ...data,

@@ -8,20 +8,13 @@ interface AuthGateProps {
   error: string | null;
 }
 
-const sampleTemplate = createDefaultTemplate('[Signatory Name]', 'hr@company.com');
-sampleTemplate.companyName = '[Your Organization]';
-sampleTemplate.companyTagline = 'Talent & Internship Operations';
-sampleTemplate.companyAddress = '[Office Address · City, State]';
-sampleTemplate.companyWebsite = 'www.yourcompany.com';
-sampleTemplate.defaultRole = '[Internship Role]';
-sampleTemplate.defaultDepartment = '[Department]';
-sampleTemplate.defaultStipend = '[Monthly Stipend]';
+const sampleTemplate = createDefaultTemplate('Kapil Narula', 'namaste@sarlayash.com');
 
 const illustrativeOffer = resolveOfferForIntern(sampleTemplate, {
   id: 'template-preview',
   name: '[Intern Full Name]',
   email: '[intern@email.com]',
-  offerRef: 'OFR-2026-0001',
+  offerRef: 'SYB-2027-0001',
   issueDate: '2026-12-27',
 });
 

@@ -11,6 +11,7 @@ import {
 import {
   ACCENT_PRESETS,
   createDefaultTemplate,
+  DURATION_PRESETS,
   getTodayIso,
   resolveOfferForIntern,
 } from '../lib/defaults';
@@ -72,7 +73,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({
         id: 'sample-preview',
         name: 'Sample Intern Name',
         email: 'intern@example.com',
-        offerRef: `${(draft.offerPrefix || 'OFR').toUpperCase()}-${new Date().getFullYear()}-${String(draft.nextSequence || 1).padStart(4, '0')}`,
+        offerRef: `${(draft.offerPrefix || 'SYB').toUpperCase()}-2027-${String(draft.nextSequence || 1).padStart(4, '0')}`,
         issueDate: getTodayIso(),
       }),
     [draft]
@@ -431,6 +432,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({
                     onChange={(e) => update('defaultWorkMode', e.target.value)}
                     className="w-full px-3 py-2 text-[13px] bg-white border border-[#CBD5E1] rounded-md focus:border-[#1E3A8A] focus:outline-none"
                   >
+                    <option value="100% Online">100% Online</option>
                     <option value="Remote">Remote</option>
                     <option value="Hybrid">Hybrid</option>
                     <option value="On-site">On-site</option>
@@ -445,6 +447,22 @@ export const BuilderView: React.FC<BuilderViewProps> = ({
                     className="w-full px-3 py-2 text-[13px] border border-[#CBD5E1] rounded-md focus:border-[#1E3A8A] focus:outline-none"
                   />
                 </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {DURATION_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => update('defaultDuration', preset)}
+                    className={`px-2.5 py-1 text-[11.5px] font-medium rounded border transition-colors cursor-pointer ${
+                      draft.defaultDuration === preset
+                        ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                        : 'bg-white text-[#475569] border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
               </div>
               <div>
                 <label className="block text-[12.5px] font-medium text-[#334155] mb-1">Compensation / Stipend</label>
@@ -587,7 +605,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({
                 className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#64748B] hover:text-[#0F172A] cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                Reset copy to standard defaults
+                Reset to SarlaYash 2027 defaults
               </button>
             </div>
           )}

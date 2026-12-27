@@ -51,77 +51,82 @@ export function formatShortDateTime(timestamp?: number): string {
   });
 }
 
+export const DURATION_PRESETS = ['30 Days', '60 Days', '90 Days', '30 / 60 / 90 Days'];
+
 export function createDefaultTemplate(adminName?: string | null, adminEmail?: string | null): OfferTemplate {
   return {
-    companyName: 'Your Organization Name',
-    companyTagline: 'People & Talent Operations',
-    companyAddress: '100 Market Street, Suite 400 · City, State 10001',
-    companyWebsite: 'www.example.com',
-    companyEmail: adminEmail || 'hr@example.com',
+    companyName: 'SarlaYash Learning Solutions LLP',
+    companyTagline: 'Legacy of Values. Future of Learning.',
+    companyAddress: '100% Online Program · Powered By Kapil',
+    companyWebsite: 'sarlayash.com',
+    companyEmail: 'namaste@sarlayash.com',
     companyPhone: '',
     logoDataUrl: '',
     accentColor: '#0F172A',
     letterStyle: 'executive',
-    offerPrefix: 'OFR',
+    offerPrefix: 'SYB',
     nextSequence: 1,
 
-    defaultRole: 'Software Engineering Intern',
-    defaultDepartment: 'Engineering',
-    defaultDuration: '12 Weeks',
-    defaultWorkMode: 'Hybrid',
-    defaultLocation: 'Remote / Headquarters',
-    defaultStipend: 'Stipend to be confirmed',
-    defaultStartDate: getFutureIso(14),
+    defaultRole: 'SarlaYash Blessings Intern — 2027 Cohort',
+    defaultDepartment: 'Project Building, Fitness & Mindset',
+    defaultDuration: '30 / 60 / 90 Days',
+    defaultWorkMode: '100% Online',
+    defaultLocation: 'Remote · Open to all backgrounds & regions',
+    defaultStipend: '₹2,500–₹5,000 merit-based stipend for selected top performers (not guaranteed to every participant)',
+    defaultStartDate: '2027-01-05',
     defaultDeadlineDays: 7,
-    defaultWorkingHours: 'Monday to Friday · Full-time (40 hrs/week)',
-    defaultReportingTo: 'Internship Program Lead',
+    defaultWorkingHours: '1 Hour Daily',
+    defaultReportingTo: adminName || 'Kapil (Powered By Kapil)',
 
-    letterSubjectLine: 'Offer of Internship — {{role}}',
+    letterSubjectLine: 'Offer Letter — SarlaYash Blessings Internships 2027',
     greetingLine: 'Dear {{name}},',
     openingParagraph:
-      'We are pleased to offer you an internship position as {{role}} in the {{department}} team at {{company}}. Following our review of your profile, we are confident that your skills, curiosity, and initiative will make a meaningful contribution to our ongoing projects.',
+      'We are pleased to invite and offer you a place in the SarlaYash Blessings Internships 2027 program at {{company}} ({{role}}). This 100% online initiative is built around a simple belief: your potential has no barriers. It is open across ages, educational backgrounds, nationalities, regions, and professional titles.',
     responsibilitiesParagraph:
-      'During this {{duration}} program, you will collaborate closely with mentors and team members on real-world deliverables, participate in team reviews, and receive structured feedback to support your professional growth.',
+      'With a focused commitment of {{workingHours}}, you will train your body, strengthen your mind, build real projects as verifiable proof of work (including GitHub/portfolio outcomes), and demonstrate consistent execution. Don’t just look capable — build proof.',
     termsBullets: [
-      'Your internship is scheduled to begin on {{startDate}} for a duration of {{duration}} ({{workMode}} — {{location}}).',
-      'Compensation / Stipend: {{stipend}}, payable as per the organization’s standard schedule.',
-      'You will maintain confidentiality regarding all proprietary materials, codebases, and internal documentation accessed during your tenure.',
-      'Upon successful completion of the internship and assigned evaluations, you will receive an official Certificate of Completion.',
-      'Either party may conclude this internship arrangement with reasonable written notice in accordance with company policy.',
+      'Program Track & Start Date: Begins on {{startDate}} for your selected track ({{duration}}), delivered {{workMode}} at {{workingHours}}.',
+      'Merit-Based Stipend: ₹2,500–₹5,000 merit-based stipend is awarded strictly to selected top performers based on evaluation and is not guaranteed to every participant.',
+      'Commitment Deposit: A ₹250 weekly commitment deposit applies and is refundable after successful completion of the first 30 days, subject to communicated criteria. This is not a job-placement fee.',
+      'Open Participation & Conduct: Participants are expected to maintain integrity, respectful collaboration, and original project submissions throughout the program.',
+      'Proof of Work & Recognition: Successful completion of program milestones earns official recognition from {{company}} based on demonstrated effort and delivered projects.',
     ],
     closingParagraph:
-      'To accept this offer, please reply to this email confirming your acceptance by {{deadline}}. We look forward to welcoming you to {{company}} and supporting a rewarding internship experience.',
-    signatoryName: adminName || 'Program Administrator',
-    signatoryTitle: 'Authorized Signatory',
+      'To confirm your acceptance for the cohort starting {{startDate}}, please reply to {{company}} at namaste@sarlayash.com by {{deadline}}. We look forward to building alongside you.',
+    signatoryName: adminName || 'Kapil Narula',
+    signatoryTitle: 'Powered By Kapil · Authorized Signatory',
 
-    emailSubjectTemplate: 'Internship Offer Letter — {{role}} at {{company}} ({{offerRef}})',
+    emailSubjectTemplate: 'Offer Letter — SarlaYash Blessings Internships 2027 ({{offerRef}})',
     emailBodyTemplate: `Dear {{name}},
 
-Congratulations! We are delighted to offer you the position of {{role}} with {{company}}.
+Congratulations! We are delighted to welcome you to the SarlaYash Blessings Internships 2027 program with {{company}}.
 
-Please find your official internship offer letter attached as a PDF (Reference: {{offerRef}}).
+Please find your official offer letter attached as a PDF (Reference: {{offerRef}}).
 
-Key Summary:
-- Position: {{role}} ({{department}})
+Program Highlights:
+- Program: {{role}}
 - Start Date: {{startDate}}
 - Duration: {{duration}}
-- Work Mode: {{workMode}} — {{location}}
-- Stipend: {{stipend}}
+- Schedule: {{workingHours}} ({{workMode}})
+- Merit Stipend: ₹2,500–₹5,000 for selected top performers (not guaranteed to every participant)
+- Commitment Deposit: ₹250 weekly, refundable after successful completion of the first 30 days, subject to communicated criteria (not a job-placement fee)
 
-Please review the attached letter and reply to confirm your acceptance by {{deadline}}. If you have any questions, feel free to reply directly to this email.
+Your potential has no barriers — train your body, strengthen your mind, build real projects, and prove what you can do.
+
+Please review the attached offer letter and reply to this email (namaste@sarlayash.com) to confirm your acceptance by {{deadline}}.
 
 Warm regards,
 {{signatoryName}}
 {{signatoryTitle}}
-{{company}}`,
+{{company}}
+Legacy of Values. Future of Learning.`,
     updatedAt: Date.now(),
   };
 }
 
 export function formatOfferRef(prefix: string, sequence: number): string {
-  const cleanPrefix = (prefix || 'OFR').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || 'OFR';
-  const year = new Date().getFullYear();
-  return `${cleanPrefix}-${year}-${String(sequence).padStart(4, '0')}`;
+  const cleanPrefix = (prefix || 'SYB').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || 'SYB';
+  return `${cleanPrefix}-2027-${String(sequence).padStart(4, '0')}`;
 }
 
 export function interpolate(template: string, vars: Record<string, string>): string {

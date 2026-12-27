@@ -17,14 +17,14 @@ export const OfferLetterPreview: React.FC<OfferLetterPreviewProps> = ({
   const accent = offer.accentColor || '#0F172A';
 
   const summaryRows = [
-    ['Position', offer.role],
-    ['Department', offer.department],
+    ['Program / Role', offer.role],
+    ['Focus Area', offer.department],
     ['Start Date', offer.startDateFormatted],
     ['Duration', offer.duration],
-    ['Work Mode', `${offer.workMode} — ${offer.location}`],
-    ['Stipend', offer.stipend],
-    ['Working Hours', offer.workingHours],
-    ['Reporting To', offer.reportingTo],
+    ['Work Mode', offer.workMode],
+    ['Daily Commitment', offer.workingHours],
+    ['Merit Stipend', offer.stipend],
+    ['Lead / Contact', offer.reportingTo],
   ].filter(([, val]) => Boolean(val && val.trim()));
 
   const fontClass = isEditorial ? 'font-serif' : 'font-sans';

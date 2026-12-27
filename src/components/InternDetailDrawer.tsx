@@ -13,6 +13,7 @@ import {
 import {
   buildGmailComposeHref,
   buildMailtoHref,
+  DURATION_PRESETS,
   formatShortDateTime,
   resolveOfferForIntern,
 } from '../lib/defaults';
@@ -415,6 +416,22 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
                     placeholder={template.defaultDuration}
                     className="w-full px-3 py-2 text-[13.5px] border border-[#CBD5E1] rounded-md placeholder:text-[#94A3B8] focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
                   />
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    {DURATION_PRESETS.slice(0, 3).map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setDurationOverride(preset)}
+                        className={`px-2 py-0.5 text-[11px] font-medium rounded border cursor-pointer ${
+                          durationOverride === preset
+                            ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                            : 'bg-white text-[#475569] border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <div>
                   <label className="block text-[12.5px] font-medium text-[#334155] mb-1">Work Mode Override</label>
