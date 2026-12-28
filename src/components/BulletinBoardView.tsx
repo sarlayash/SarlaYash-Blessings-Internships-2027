@@ -237,30 +237,30 @@ export const BulletinBoardView: React.FC<BulletinBoardViewProps> = ({
   return (
     <div className="space-y-6">
       {/* KPI strip */}
-      <div className="bg-white border border-[#E2E8F0] rounded-lg grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#E2E8F0]">
-        <div className="px-5 py-4">
-          <div className="text-[12px] text-[#64748B]">Live for learners</div>
-          <div className="text-[24px] font-bold text-[#15803D] tabular-nums mt-0.5">{stats.live}</div>
+      <div className="bg-white border border-[#E2E8F0] rounded-lg grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 divide-[#E2E8F0] overflow-hidden">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4">
+          <div className="text-[11.5px] sm:text-[12px] text-[#64748B]">Live for learners</div>
+          <div className="text-[22px] sm:text-[24px] font-bold text-[#15803D] tabular-nums mt-0.5">{stats.live}</div>
         </div>
-        <div className="px-5 py-4">
-          <div className="text-[12px] text-[#64748B]">Pinned to top</div>
-          <div className="text-[24px] font-bold text-[#92400E] tabular-nums mt-0.5">{stats.pinnedCount}</div>
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4">
+          <div className="text-[11.5px] sm:text-[12px] text-[#64748B]">Pinned to top</div>
+          <div className="text-[22px] sm:text-[24px] font-bold text-[#92400E] tabular-nums mt-0.5">{stats.pinnedCount}</div>
         </div>
-        <div className="px-5 py-4">
-          <div className="text-[12px] text-[#64748B]">Banner posts</div>
-          <div className="text-[24px] font-bold text-[#0F172A] tabular-nums mt-0.5">{stats.bannerCount}</div>
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4">
+          <div className="text-[11.5px] sm:text-[12px] text-[#64748B]">Banner posts</div>
+          <div className="text-[22px] sm:text-[24px] font-bold text-[#0F172A] tabular-nums mt-0.5">{stats.bannerCount}</div>
         </div>
-        <div className="px-5 py-4">
-          <div className="text-[12px] text-[#64748B]">Text notices</div>
-          <div className="text-[24px] font-bold text-[#1E3A8A] tabular-nums mt-0.5">{stats.textCount}</div>
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4">
+          <div className="text-[11.5px] sm:text-[12px] text-[#64748B]">Text notices</div>
+          <div className="text-[22px] sm:text-[24px] font-bold text-[#1E3A8A] tabular-nums mt-0.5">{stats.textCount}</div>
         </div>
       </div>
 
       {/* Composer + Live Preview */}
-      <div className="grid xl:grid-cols-[1.05fr_0.95fr] gap-6 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-[1.05fr_0.95fr] gap-5 sm:gap-6 items-start">
         <form
           onSubmit={handleSubmit}
-          className="bg-white border border-[#E2E8F0] rounded-lg p-5 sm:p-6 space-y-5"
+          className="bg-white border border-[#E2E8F0] rounded-lg p-4 sm:p-6 space-y-5 min-w-0"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { EMAIL_REGEX, formatShortDateTime } from '../lib/defaults';
 import { ADMIN_EMAIL } from '../lib/firebase';
+import { useDeviceMode } from '../lib/deviceMode';
 import { AppNotification, BlockedUserRecord, InternRecord } from '../types';
 
 interface SecurityViewProps {
@@ -31,6 +32,7 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
   onUnblockEmail,
   onCopyRules,
 }) => {
+  const { isMobileMode } = useDeviceMode();
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [reason, setReason] = useState('');
@@ -234,6 +236,38 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
               Only verified Google users with an issued offer can view or download a letter. Use the form above or click Block on any alert or intern row.
             </p>
           </div>
+        ) : isMobileMode ? (
+          <ul className="divide-y divide-[#E2E8F0]">
+            {blockedUsers.map((entry) => (
+              <li key={entry.email} className="p-4 space-y-2.5 bg-white">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[14.5px] font-semibold text-[#0F172A] break-words">
+                      {entry.name || entry.email}
+                    </div>
+                    <div className="text-[12px] font-mono text-[#64748B] break-all">
+                      {entry.email}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busyEmail === entry.email}
+                    onClick={() => handleToggleBlock(entry.email)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-[12px] font-medium text-[#15803D] bg-[#F0FDF4] border border-[#BBF7D0] rounded-md cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    <Unlock className="w-3.5 h-3.5" />
+                    Unblock
+                  </button>
+                </div>
+                <p className="text-[12.5px] text-[#475569]">
+                  {entry.reason || 'Blocked by administrator'}
+                </p>
+                <div className="text-[11px] text-[#94A3B8] tabular-nums">
+                  Blocked {formatShortDateTime(entry.blockedAt)}
+                </div>
+              </li>
+            ))}
+          </ul>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-[13px]">
@@ -294,6 +328,61 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
           <div className="px-6 py-10 text-center text-[13px] text-[#64748B]">
             No learner sign-ins recorded yet.
           </div>
+        ) : isMobileMode ? (
+          <ul className="divide-y divide-[#E2E8F0]">
+            {recentActors.map((actor) => {
+              const isBlocked = blockedSet.has(actor.email);
+              return (
+                <li key={actor.email} className="p-4 space-y-2.5 bg-white">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-[14.5px] font-semibold text-[#0F172A] break-words">
+                        {actor.name}
+                      </div>
+                      <div className="text-[12px] font-mono text-[#64748B] break-all">
+                        {actor.email}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busyEmail === actor.email}
+                      onClick={() =>
+                        handleToggleBlock(
+                          actor.email,
+                          actor.name,
+                          actor.hasOffer ? 'Revoked by administrator' : 'Uninvited or fake sign-up'
+                        )
+                      }
+                      className={`inline-flex items-center gap-1.5 px-3 py-2 text-[12px] font-medium rounded-md border cursor-pointer disabled:opacity-50 shrink-0 ${
+                        isBlocked
+                          ? 'text-[#15803D] bg-[#F0FDF4] border-[#BBF7D0]'
+                          : 'text-[#991B1B] bg-[#FEF2F2] border-[#FECACA]'
+                      }`}
+                    >
+                      {isBlocked ? <Unlock className="w-3.5 h-3.5" /> : <UserX className="w-3.5 h-3.5" />}
+                      {isBlocked ? 'Unblock' : 'Block'}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px]">
+                    {isBlocked ? (
+                      <span className="font-semibold text-[#991B1B]">Blocked</span>
+                    ) : actor.hasOffer ? (
+                      <span className="font-medium text-[#15803D]">
+                        Issued{actor.offerRef ? ` · ${actor.offerRef}` : ''}
+                      </span>
+                    ) : (
+                      <span className="font-medium text-[#B45309]">No offer (Uninvited)</span>
+                    )}
+                    <span className="text-[#94A3B8]">·</span>
+                    <span className="text-[#475569]">{actor.lastEvent}</span>
+                  </div>
+                  <div className="text-[11px] text-[#94A3B8] tabular-nums">
+                    Last seen {formatShortDateTime(actor.lastAt)} ({actor.eventCount} events)
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-[13px]">

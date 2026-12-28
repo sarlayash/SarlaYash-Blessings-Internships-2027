@@ -23,6 +23,7 @@ import {
   resolveOfferForIntern,
 } from '../lib/defaults';
 import { ADMIN_EMAIL } from '../lib/firebase';
+import { useDeviceMode } from '../lib/deviceMode';
 import { getOfferPdfFilename } from '../lib/pdfGenerator';
 import { InternRecord, OfferTemplate } from '../types';
 import { OfferLetterPreview } from './OfferLetterPreview';
@@ -55,6 +56,7 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
   onEmailAction,
   onGoToInterns,
 }) => {
+  const { isMobileMode } = useDeviceMode();
   const [showAll, setShowAll] = useState(false);
   const [mode, setMode] = useState<'individual' | 'batch'>('individual');
   const [previewTab, setPreviewTab] = useState<'letter' | 'email'>('email');
@@ -349,6 +351,101 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
             </div>
           </div>
 
+          {isMobileMode ? (
+            <ul className="divide-y divide-[#E2E8F0]">
+              {queue.map((item, idx) => {
+                const rowOffer = resolveOfferForIntern(template, item);
+                const rowGmail = buildGmailComposeHref(rowOffer, ADMIN_EMAIL);
+                const statusLabel = item.revoked
+                  ? 'Blocked'
+                  : item.status === 'accepted'
+                  ? 'Accepted'
+                  : item.status === 'acknowledged'
+                  ? 'Acknowledged'
+                  : item.status === 'sent'
+                  ? 'Sent'
+                  : item.status === 'downloaded'
+                  ? 'PDF Ready'
+                  : 'Pending';
+                return (
+                  <li key={item.id} className="p-4 space-y-3 bg-white">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[15px] font-semibold text-[#0F172A] break-words">
+                          {item.name}
+                        </div>
+                        <div className="text-[12px] font-mono text-[#64748B] break-all">
+                          {item.email}
+                        </div>
+                        <div className="text-[11.5px] font-mono text-[#475569] mt-0.5">
+                          {item.offerRef}
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[11.5px] font-semibold shrink-0 ${
+                          item.revoked
+                            ? 'text-[#991B1B]'
+                            : item.status === 'accepted' || item.status === 'sent'
+                            ? 'text-[#15803D]'
+                            : 'text-[#B45309]'
+                        }`}
+                      >
+                        {statusLabel}
+                      </span>
+                    </div>
+
+                    {item.revoked ? (
+                      <div className="text-[12px] text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded px-3 py-2">
+                        Dispatch paused — account is blocked.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-3 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveIndex(idx);
+                            setMode('individual');
+                          }}
+                          className="h-10 inline-flex items-center justify-center gap-1 text-[12px] font-medium text-[#0F172A] bg-[#F8FAFC] border border-[#CBD5E1] rounded-md cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          Preview
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDownloadPdf(item)}
+                          className="h-10 inline-flex items-center justify-center gap-1 text-[12px] font-medium text-[#0F172A] bg-[#F8FAFC] border border-[#CBD5E1] rounded-md cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          PDF
+                        </button>
+                        <a
+                          href={rowGmail}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => onEmailAction(item, 'gmail')}
+                          className="h-10 inline-flex items-center justify-center gap-1 text-[12px] font-semibold text-white bg-[#0F172A] rounded-md"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          Gmail
+                        </a>
+                      </div>
+                    )}
+                    {!item.revoked && !isDispatched(item.status) && (
+                      <button
+                        type="button"
+                        onClick={() => onMarkSent(item)}
+                        className="w-full h-9 inline-flex items-center justify-center gap-1.5 text-[12px] font-medium text-[#15803D] bg-[#F0FDF4] border border-[#BBF7D0] rounded-md cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Mark as Sent
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
@@ -477,10 +574,11 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
               </tbody>
             </table>
           </div>
+          )}
         </div>
       ) : (
         /* Individual Preview & Send Mode */
-        <div className="grid xl:grid-cols-[380px_1fr] gap-6 items-start">
+        <div className={isMobileMode ? 'space-y-5' : 'grid xl:grid-cols-[380px_1fr] gap-6 items-start'}>
           {/* Left guided steps + recipient queue */}
           <div className="space-y-5">
             <div className="bg-white border border-[#E2E8F0] rounded-lg p-5 space-y-4">

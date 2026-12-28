@@ -19,6 +19,7 @@ import {
 import obsidianBanner from '../assets/images/bulletin_cohort_banner_1798445488436.jpg';
 import emeraldBanner from '../assets/images/bulletin_milestone_gold_1798445529678.jpg';
 import studioPhoto from '../assets/images/intro_learning_studio_1798445488348.jpg';
+import { useDeviceMode } from '../lib/deviceMode';
 import { OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
 
 export interface IntroScene {
@@ -235,6 +236,7 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
   standalone = false,
   onClose,
 }) => {
+  const { isMobileMode } = useDeviceMode();
   const [playing, setPlaying] = useState(false);
   const [sceneIndex, setSceneIndex] = useState(0);
   const [sceneElapsed, setSceneElapsed] = useState(0);
@@ -916,7 +918,9 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
           {/* Scene Content */}
           <div
             key={currentScene.id}
-            className="relative z-10 h-full px-6 sm:px-12 pt-14 pb-20 flex flex-col justify-center items-start gap-3 sm:gap-4"
+            className={`relative z-10 h-full flex flex-col justify-center items-start ${
+              isMobileMode ? 'px-4 pt-12 pb-4 gap-2' : 'px-6 sm:px-12 pt-14 pb-20 gap-3 sm:gap-4'
+            }`}
             style={{
               opacity: hasStarted ? 1 : 0.96,
               transform: `translateY(${playing ? Math.max(0, 10 - sceneProgress * 50) : 0}px)`,
@@ -924,7 +928,9 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
             }}
           >
             <div
-              className="inline-flex items-center gap-2 text-[11px] sm:text-[12.5px] font-semibold tracking-[0.12em] uppercase"
+              className={`inline-flex items-center gap-1.5 ${
+                isMobileMode ? 'text-[10px]' : 'text-[11px] sm:text-[12.5px]'
+              } font-semibold tracking-[0.12em] uppercase`}
               style={{ color: currentScene.accent }}
             >
               {sceneIcon}
@@ -932,17 +938,21 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
             </div>
 
             <h2
-              className="text-[22px] sm:text-[38px] lg:text-[42px] font-bold text-white leading-[1.12] tracking-[-0.02em] max-w-3xl"
+              className={`${
+                isMobileMode ? 'text-[17px]' : 'text-[22px] sm:text-[38px] lg:text-[42px]'
+              } font-bold text-white leading-[1.15] tracking-[-0.02em] max-w-3xl`}
               style={{ textWrap: 'balance' }}
             >
               {currentScene.headline}
             </h2>
 
-            <p className="text-[13px] sm:text-[17px] text-[#E2E8F0] max-w-2xl leading-relaxed">
-              {currentScene.subline}
-            </p>
+            {!isMobileMode && (
+              <p className="text-[13px] sm:text-[17px] text-[#E2E8F0] max-w-2xl leading-relaxed">
+                {currentScene.subline}
+              </p>
+            )}
 
-            {currentScene.items && (
+            {currentScene.items && !isMobileMode && (
               <div className="flex flex-wrap gap-2 sm:gap-2.5 pt-1 max-w-3xl">
                 {currentScene.items.map((item, idx) => {
                   const threshold = idx * 0.1;
@@ -964,8 +974,8 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
             )}
           </div>
 
-          {/* Sentence-synced captions overlay */}
-          {showCaptions && hasStarted && !ended && (
+          {/* Desktop captions overlay */}
+          {!isMobileMode && showCaptions && hasStarted && !ended && (
             <div className="absolute inset-x-4 sm:inset-x-10 bottom-4 z-20 flex justify-center pointer-events-none">
               <div className="max-w-3xl px-4 py-2 rounded-md bg-[#08080A]/82 border border-white/15 text-center text-[12px] sm:text-[14px] text-white leading-snug shadow-lg">
                 {currentCaption}
@@ -1027,8 +1037,15 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
           )}
         </div>
 
+        {/* Mobile captions sit cleanly below the stage so nothing ever overlaps */}
+        {isMobileMode && showCaptions && hasStarted && !ended && (
+          <div className="bg-[#0B0D12] border-t border-white/10 px-4 py-3 text-center text-[12.5px] text-white leading-relaxed">
+            {currentCaption}
+          </div>
+        )}
+
         {/* Chapter Scrubber & Controls */}
-        <div className="bg-[#0F1219] border-t border-white/10 px-4 py-3 space-y-3 text-white">
+        <div className="bg-[#0F1219] border-t border-white/10 px-3 sm:px-4 py-3 space-y-3 text-white">
           {/* Interactive Progress Track with proportional voice-length scene ticks */}
           <div className="space-y-1.5">
             <div className="relative h-2 bg-white/15 rounded-full overflow-hidden">
@@ -1059,7 +1076,7 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
               />
             </div>
 
-            <div className="grid grid-cols-6 gap-1">
+            <div className={isMobileMode ? 'grid grid-cols-3 gap-1.5' : 'grid grid-cols-6 gap-1'}>
               {INTRO_SCENES.map((s) => {
                 const isCurrent = s.id === sceneIndex;
                 return (

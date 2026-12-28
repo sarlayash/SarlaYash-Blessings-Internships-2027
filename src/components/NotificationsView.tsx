@@ -152,9 +152,9 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
               ? `${unreadCount} unread alert${unreadCount === 1 ? '' : 's'}`
               : 'All caught up'}
           </h2>
-          <p className="text-[12.5px] text-[#64748B] mt-0.5">
+          <p className="text-[12.5px] text-[#64748B] mt-0.5 leading-relaxed">
             Alerts log every learner sign-in, offer view, PDF download, acknowledgment, acceptance, and question. Forward digests to{' '}
-            <span className="font-mono text-[#334155]">{ADMIN_NOTIFICATION_EMAILS.join(' & ')}</span>.
+            <span className="font-mono text-[#334155] break-all">{ADMIN_NOTIFICATION_EMAILS.join(' & ')}</span>.
           </p>
         </div>
 
@@ -250,7 +250,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
               return (
                 <li
                   key={n.id}
-                  className={`px-5 py-4 flex items-start justify-between gap-4 transition-colors ${
+                  className={`px-4 sm:px-5 py-4 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 sm:gap-4 transition-colors ${
                     !n.read ? 'bg-[#F8FAFC]' : 'bg-white'
                   }`}
                 >
@@ -277,16 +277,16 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                         )}
                       </div>
                       <p className="text-[13px] text-[#334155] leading-relaxed">{n.message}</p>
-                      <div className="text-[11.5px] text-[#64748B] flex flex-wrap items-center gap-x-2">
+                      <div className="text-[11.5px] text-[#64748B] flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <span className="font-medium text-[#475569]">{n.actorName}</span>
-                        <span className="font-mono">{n.actorEmail}</span>
+                        <span className="font-mono break-all">{n.actorEmail}</span>
                         <span aria-hidden="true">·</span>
                         <span className="tabular-nums">{formatShortDateTime(n.createdAt)}</span>
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center sm:justify-end gap-1.5 pl-7 sm:pl-0 shrink-0">
                     {n.actorEmail &&
                       n.actorEmail.trim().toLowerCase() !== ADMIN_EMAIL &&
                       (blockedEmails.has(n.actorEmail.trim().toLowerCase()) ? (

@@ -1,5 +1,6 @@
 import React from 'react';
 import { formatShortDateTime } from '../lib/defaults';
+import { useDeviceMode } from '../lib/deviceMode';
 import { ActivityEntry } from '../types';
 
 interface ActivityViewProps {
@@ -29,19 +30,21 @@ const ACTION_LABELS: Record<ActivityEntry['action'], string> = {
 };
 
 export const ActivityView: React.FC<ActivityViewProps> = ({ entries, loading }) => {
+  const { isMobileMode } = useDeviceMode();
+
   return (
     <div className="bg-white border border-[#E2E8F0] rounded-lg overflow-hidden">
-      <div className="px-5 py-4 border-b border-[#E2E8F0]">
+      <div className="px-4 sm:px-5 py-4 border-b border-[#E2E8F0]">
         <h2 className="text-[15px] font-semibold text-[#0F172A]">Activity History</h2>
         <p className="text-[12.5px] text-[#64748B] mt-0.5">
-          Recent actions across interns, offer letter exports, and template updates.
+          Recent actions across interns, offer letter exports, announcements, and template updates.
         </p>
       </div>
 
       {loading ? (
-        <div className="p-5 space-y-3">
+        <div className="p-4 sm:p-5 space-y-3">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-10 bg-[#F1F5F9] rounded animate-pulse" />
+            <div key={i} className="h-12 bg-[#F1F5F9] rounded animate-pulse" />
           ))}
         </div>
       ) : entries.length === 0 ? (
@@ -51,6 +54,30 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ entries, loading }) 
             Events will appear here as you add interns, download PDFs, and send offer letters.
           </p>
         </div>
+      ) : isMobileMode ? (
+        <ul className="divide-y divide-[#F1F5F9]">
+          {entries.map((entry) => (
+            <li key={entry.id} className="p-4 space-y-1">
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[13.5px] font-semibold text-[#0F172A]">
+                  {ACTION_LABELS[entry.action] || entry.action}
+                </span>
+                <span className="text-[11px] text-[#64748B] tabular-nums shrink-0">
+                  {formatShortDateTime(entry.createdAt)}
+                </span>
+              </div>
+              <p className="text-[13px] text-[#334155] leading-snug break-words">
+                {entry.summary}
+              </p>
+              {(entry.internEmail || entry.offerRef) && (
+                <div className="flex flex-wrap items-center gap-x-2 text-[11.5px] font-mono text-[#64748B]">
+                  {entry.offerRef && <span>{entry.offerRef}</span>}
+                  {entry.internEmail && <span className="break-all">{entry.internEmail}</span>}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-[13px]">

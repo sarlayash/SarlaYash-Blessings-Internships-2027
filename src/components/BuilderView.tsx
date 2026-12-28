@@ -15,6 +15,7 @@ import {
   getTodayIso,
   resolveOfferForIntern,
 } from '../lib/defaults';
+import { useDeviceMode } from '../lib/deviceMode';
 import { downloadOfferPdf } from '../lib/pdfGenerator';
 import { LetterStyle, OfferTemplate } from '../types';
 import { OfferLetterPreview } from './OfferLetterPreview';
@@ -55,6 +56,8 @@ export const BuilderView: React.FC<BuilderViewProps> = ({
   adminEmail,
   onSaveTemplate,
 }) => {
+  const { isMobileMode } = useDeviceMode();
+  const [mobilePane, setMobilePane] = useState<'edit' | 'preview'>('edit');
   const [draft, setDraft] = useState<OfferTemplate>(template);
   const [tab, setTab] = useState<BuilderTab>('brand');
   const [saving, setSaving] = useState(false);
@@ -195,10 +198,34 @@ export const BuilderView: React.FC<BuilderViewProps> = ({
         </div>
       </div>
 
+      {/* Mobile Edit / Preview switcher */}
+      {isMobileMode && (
+        <div className="grid grid-cols-2 gap-1 p-1 bg-[#E2E8F0] rounded-lg">
+          <button
+            type="button"
+            onClick={() => setMobilePane('edit')}
+            className={`h-10 text-[13px] font-semibold rounded-md cursor-pointer ${
+              mobilePane === 'edit' ? 'bg-white text-[#0F172A] shadow-sm' : 'text-[#475569]'
+            }`}
+          >
+            Edit Details
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobilePane('preview')}
+            className={`h-10 text-[13px] font-semibold rounded-md cursor-pointer ${
+              mobilePane === 'preview' ? 'bg-white text-[#0F172A] shadow-sm' : 'text-[#475569]'
+            }`}
+          >
+            Preview Letter
+          </button>
+        </div>
+      )}
+
       {/* Main split */}
-      <div className="grid xl:grid-cols-[440px_1fr] gap-6 items-start">
+      <div className={isMobileMode ? 'space-y-4' : 'grid xl:grid-cols-[440px_1fr] gap-6 items-start'}>
         {/* Left editor panel */}
-        <div className="bg-white border border-[#E2E8F0] rounded-lg p-5 space-y-5">
+        <div className={`bg-white border border-[#E2E8F0] rounded-lg p-4 sm:p-5 space-y-5 ${isMobileMode && mobilePane === 'preview' ? 'hidden' : ''}`}>
           {tab === 'brand' && (
             <>
               <div>
@@ -645,10 +672,10 @@ export const BuilderView: React.FC<BuilderViewProps> = ({
           )}
         </div>
 
-        {/* Right live A4 preview */}
-        <div className="bg-[#EEF2F6] border border-[#E2E8F0] rounded-lg p-5 lg:p-7 overflow-x-auto">
+        {/* Right live preview */}
+        <div className={`bg-[#EEF2F6] border border-[#E2E8F0] rounded-lg ${isMobileMode ? 'p-3' : 'p-5 lg:p-7 overflow-x-auto'} ${isMobileMode && mobilePane === 'edit' ? 'hidden' : ''}`}>
           <div className="max-w-[794px] mx-auto mb-3 flex items-center justify-between text-[12px] text-[#64748B]">
-            <span>Live A4 offer letter preview</span>
+            <span>{isMobileMode ? 'Mobile-friendly offer preview' : 'Live A4 offer letter preview'}</span>
             <span className="font-mono tabular-nums">
               {draft.letterStyle === 'executive'
                 ? 'Executive Classic'

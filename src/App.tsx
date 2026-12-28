@@ -42,6 +42,11 @@ import {
   titleCaseName,
 } from './lib/defaults';
 import {
+  DeviceModePicker,
+  DeviceModeToggle,
+  useDeviceMode,
+} from './lib/deviceMode';
+import {
   ADMIN_EMAIL,
   auth,
   getFriendlyFirebaseError,
@@ -152,6 +157,7 @@ interface ToastMessage {
 }
 
 export default function App() {
+  const { isMobileMode } = useDeviceMode();
   const [verifyRoute, setVerifyRoute] = useState<{ active: boolean; token: string }>(() => {
     const h = typeof window !== 'undefined' ? window.location.hash : '';
     if (h === '#verify' || h.startsWith('#verify=')) {
@@ -2104,6 +2110,7 @@ export default function App() {
           open={introVideoOpen}
           onClose={() => setIntroVideoOpen(false)}
         />
+        <DeviceModePicker />
         <OfflineIndicator />
       </ErrorBoundary>
     );
@@ -2138,9 +2145,10 @@ export default function App() {
           open={introVideoOpen}
           onClose={() => setIntroVideoOpen(false)}
         />
+        <DeviceModePicker />
         <OfflineIndicator />
         <div
-          className="fixed bottom-5 right-5 z-[60] flex flex-col gap-2 pointer-events-none no-print"
+          className={`fixed ${isMobileMode ? 'bottom-20 left-4 right-4 items-center' : 'bottom-5 right-5 items-end'} z-[60] flex flex-col gap-2 pointer-events-none no-print`}
           aria-live="polite"
         >
           {toasts.map((toast) => (
@@ -2165,8 +2173,9 @@ export default function App() {
   return (
     <ErrorBoundary>
       <div className="min-h-screen bg-[#F8FAFC] flex">
-        {/* Desktop Sidebar */}
-        <aside className="hidden lg:flex lg:flex-col w-[256px] bg-white border-r border-[#E2E8F0] fixed inset-y-0 left-0 z-30 no-print">
+        {/* Laptop Workspace Sidebar */}
+        {!isMobileMode && (
+        <aside className="flex flex-col w-[256px] bg-white border-r border-[#E2E8F0] fixed inset-y-0 left-0 z-30 no-print">
           <div className="bg-[#08080A] border-b-[2px] border-[#CAA040]">
             <img
               src={OFFICIAL_BANNER_URL}
@@ -2254,11 +2263,12 @@ export default function App() {
             </button>
           </div>
         </aside>
+        )}
 
         {/* Mobile Slide-Over Menu */}
-        {mobileNavOpen && (
+        {isMobileMode && mobileNavOpen && (
           <div
-            className="fixed inset-0 z-40 lg:hidden bg-[#0F172A]/45 no-print"
+            className="fixed inset-0 z-40 bg-[#0F172A]/45 no-print"
             onClick={() => setMobileNavOpen(false)}
           >
             <aside
@@ -2340,31 +2350,31 @@ export default function App() {
         )}
 
         {/* Main Content */}
-        <div className="flex-1 lg:pl-[256px] flex flex-col min-w-0">
-          <header className="h-16 bg-white border-b border-[#E2E8F0] px-4 lg:px-8 flex items-center justify-between gap-3 sticky top-0 z-20 no-print">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <button
-                type="button"
-                onClick={() => setMobileNavOpen(true)}
-                className="lg:hidden p-1.5 -ml-1 text-[#334155] rounded-md hover:bg-[#F1F5F9] cursor-pointer"
-                aria-label="Open menu"
-              >
-                <Menu className="w-5 h-5" />
-              </button>
-              <h1 className="text-[17px] font-bold text-[#0F172A] truncate">
+        <div className={`flex-1 flex flex-col min-w-0 ${isMobileMode ? 'max-w-[560px] mx-auto w-full bg-[#F8FAFC] shadow-sm min-h-screen' : 'pl-[256px]'}`}>
+          <header className={`${isMobileMode ? 'h-14 px-3' : 'h-16 px-8'} bg-white border-b border-[#E2E8F0] flex items-center justify-between gap-2 sticky top-0 z-20 no-print`}>
+            <div className="flex items-center gap-2 min-w-0">
+              {isMobileMode && (
+                <button
+                  type="button"
+                  onClick={() => setMobileNavOpen(true)}
+                  className="p-2 -ml-1 text-[#334155] rounded-md hover:bg-[#F1F5F9] cursor-pointer shrink-0"
+                  aria-label="Open menu"
+                >
+                  <Menu className="w-5 h-5" />
+                </button>
+              )}
+              <h1 className={`${isMobileMode ? 'text-[16px]' : 'text-[17px]'} font-bold text-[#0F172A] truncate`}>
                 {viewTitles[view].title}
               </h1>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              <div className="hidden sm:block lg:hidden">
-                <PWAInstallButton variant="header" />
-              </div>
-              {view !== 'builder' && (
+              <DeviceModeToggle compact={isMobileMode} />
+              {!isMobileMode && view !== 'builder' && (
                 <button
                   type="button"
                   onClick={() => setView('builder')}
-                  className="hidden sm:inline-flex items-center px-3.5 py-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="inline-flex items-center px-3.5 py-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Edit Letterhead
                 </button>
@@ -2376,26 +2386,28 @@ export default function App() {
                     setDispatchFocusIds([]);
                     setView('dispatch');
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-[12.5px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className={`inline-flex items-center gap-1.5 ${isMobileMode ? 'px-2.5 py-1.5 text-[12px]' : 'px-4 py-2 text-[12.5px]'} font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] transition-colors cursor-pointer whitespace-nowrap shrink-0`}
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>Send{pendingCount > 0 ? ` (${pendingCount})` : ''}</span>
+                  <span>{isMobileMode ? (pendingCount > 0 ? pendingCount : 'Send') : `Send${pendingCount > 0 ? ` (${pendingCount})` : ''}`}</span>
                 </button>
               )}
             </div>
           </header>
 
-          <div className="lg:hidden w-full bg-[#08080A] border-b-[2px] border-[#CAA040] no-print">
-            <img
-              src={OFFICIAL_BANNER_URL}
-              alt="SarlaYash Learning Solutions LLP"
-              referrerPolicy="no-referrer"
-              className="w-full h-auto block object-cover"
-              style={{ aspectRatio: '1247 / 333' }}
-            />
-          </div>
+          {isMobileMode && (
+            <div className="w-full bg-[#08080A] border-b-[2px] border-[#CAA040] no-print">
+              <img
+                src={OFFICIAL_BANNER_URL}
+                alt="SarlaYash Learning Solutions LLP"
+                referrerPolicy="no-referrer"
+                className="w-full h-auto block object-cover"
+                style={{ aspectRatio: '1247 / 333' }}
+              />
+            </div>
+          )}
 
-          <main className="flex-1 w-full max-w-[1320px] mx-auto px-4 lg:px-8 py-5 lg:py-6 pb-24 lg:pb-8 no-print">
+          <main className={`flex-1 w-full max-w-[1320px] mx-auto ${isMobileMode ? 'px-3 py-4 pb-24' : 'px-8 py-6 pb-8'} no-print`}>
             {dbError && (
               <div
                 role="alert"
@@ -2570,10 +2582,11 @@ export default function App() {
           </main>
         </div>
 
-        {/* Mobile Bottom Thumb Navigation Bar */}
+        {/* Mobile App Bottom Thumb Navigation Bar */}
+        {isMobileMode && (
         <nav
           aria-label="Mobile navigation"
-          className="lg:hidden fixed inset-x-0 bottom-0 z-30 bg-white border-t border-[#E2E8F0] grid grid-cols-5 no-print"
+          className="fixed inset-x-0 bottom-0 z-30 bg-white border-t border-[#E2E8F0] grid grid-cols-5 max-w-[560px] mx-auto shadow-[0_-4px_16px_rgba(15,23,42,0.06)] no-print"
           style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
         >
           {bottomNavItems.map((item) => {
@@ -2586,7 +2599,7 @@ export default function App() {
                   if (item.id === 'dispatch') setDispatchFocusIds([]);
                   setView(item.id);
                 }}
-                className={`h-[56px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                className={`h-[60px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors cursor-pointer ${
                   active ? 'text-[#0F172A]' : 'text-[#64748B]'
                 }`}
               >
@@ -2594,7 +2607,7 @@ export default function App() {
                   {item.icon}
                   {item.count !== undefined &&
                     item.count > 0 &&
-                    (item.id === 'dispatch' || item.id === 'notifications') && (
+                    (item.id === 'dispatch' || item.id === 'notifications' || item.id === 'bulletins') && (
                       <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#7F1D1D] text-white text-[9.5px] font-mono tabular-nums flex items-center justify-center">
                         {item.count > 99 ? '99' : item.count}
                       </span>
@@ -2605,6 +2618,7 @@ export default function App() {
             );
           })}
         </nav>
+        )}
 
         {/* Modals & Drawers */}
         <BulkAddModal
@@ -2660,10 +2674,12 @@ export default function App() {
           onClose={() => setIntroVideoOpen(false)}
         />
 
+        <DeviceModePicker />
+
         <OfflineIndicator />
 
         <div
-          className="fixed bottom-20 lg:bottom-5 right-4 lg:right-5 z-[60] flex flex-col gap-2 pointer-events-none no-print"
+          className={`fixed ${isMobileMode ? 'bottom-20 left-4 right-4 items-center' : 'bottom-5 right-5 items-end'} z-[60] flex flex-col gap-2 pointer-events-none no-print`}
           aria-live="polite"
         >
           {toasts.map((toast) => (

@@ -13,6 +13,7 @@ import {
   resolveOfferForIntern,
   TECHNICAL_DOMAINS,
 } from '../lib/defaults';
+import { DeviceModeToggle, useDeviceMode } from '../lib/deviceMode';
 import { ADMIN_EMAIL } from '../lib/firebase';
 import { OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
 import { OfferLetterPreview } from './OfferLetterPreview';
@@ -49,44 +50,58 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   isSigningIn,
   error,
 }) => {
+  const { isMobileMode } = useDeviceMode();
   const [openFaq, setOpenFaq] = useState<number>(0);
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
       {/* Top Bar */}
-      <header className="h-16 px-5 lg:px-12 border-b border-[#E2E8F0] bg-white flex items-center justify-between gap-4 sticky top-0 z-20">
-        <span className="text-[18px] font-bold tracking-tight text-[#0F172A] whitespace-nowrap shrink-0 font-display">
+      <header
+        className={`${
+          isMobileMode ? 'h-14 px-3' : 'h-16 px-5 lg:px-12'
+        } border-b border-[#E2E8F0] bg-white flex items-center justify-between gap-2 sticky top-0 z-20`}
+      >
+        <span className={`${isMobileMode ? 'text-[16px]' : 'text-[18px]'} font-bold tracking-tight text-[#0F172A] whitespace-nowrap shrink-0 font-display`}>
           OfferDesk
         </span>
-        <div className="flex items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={onOpenIntroVideo}
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#7F1D1D] bg-[#FEF2F2] border border-[#FECACA] rounded-md hover:bg-[#FEE2E2] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Play className="w-3.5 h-3.5 fill-current" />
-            Intro Video
-          </button>
-          <a
-            href="#faqs"
-            className="hidden md:inline-flex items-center px-3 py-2 text-[12.5px] font-medium text-[#475569] hover:text-[#0F172A] transition-colors whitespace-nowrap"
-          >
-            FAQs
-          </a>
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <DeviceModeToggle compact={isMobileMode} />
+          {!isMobileMode && (
+            <button
+              type="button"
+              onClick={onOpenIntroVideo}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#7F1D1D] bg-[#FEF2F2] border border-[#FECACA] rounded-md hover:bg-[#FEE2E2] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              Intro Video
+            </button>
+          )}
+          {!isMobileMode && (
+            <a
+              href="#faqs"
+              className="hidden md:inline-flex items-center px-3 py-2 text-[12.5px] font-medium text-[#475569] hover:text-[#0F172A] transition-colors whitespace-nowrap"
+            >
+              FAQs
+            </a>
+          )}
           <a
             href="#verify"
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors whitespace-nowrap shrink-0"
+            className={`inline-flex items-center gap-1.5 ${
+              isMobileMode ? 'px-2.5 py-1.5 text-[11.5px]' : 'px-3 py-2 text-[12.5px]'
+            } font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors whitespace-nowrap shrink-0`}
           >
             <ShieldCheck className="w-3.5 h-3.5 text-[#15803D]" />
-            Verify Offer
+            <span>{isMobileMode ? 'Verify' : 'Verify Offer'}</span>
           </a>
-          <PWAInstallButton variant="header" />
-          <a
-            href="#portal-login"
-            className="hidden sm:inline-flex items-center px-3.5 py-2 text-[12.5px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] transition-colors whitespace-nowrap shrink-0"
-          >
-            Sign In
-          </a>
+          {!isMobileMode && <PWAInstallButton variant="header" />}
+          {!isMobileMode && (
+            <a
+              href="#portal-login"
+              className="inline-flex items-center px-3.5 py-2 text-[12.5px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] transition-colors whitespace-nowrap shrink-0"
+            >
+              Sign In
+            </a>
+          )}
         </div>
       </header>
 
@@ -103,9 +118,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         </div>
       </section>
 
-      <main className="flex-1 max-w-[1280px] w-full mx-auto px-5 lg:px-12 py-10 lg:py-14 space-y-16">
+      <main
+        className={`flex-1 w-full mx-auto ${
+          isMobileMode ? 'max-w-[560px] px-4 py-6 space-y-10' : 'max-w-[1280px] px-5 lg:px-12 py-10 lg:py-14 space-y-16'
+        }`}
+      >
         {/* Hero + Sign In + Offer Preview */}
-        <div className="grid lg:grid-cols-[1.08fr_0.92fr] gap-10 lg:gap-14 items-start">
+        <div className={isMobileMode ? 'space-y-8' : 'grid lg:grid-cols-[1.08fr_0.92fr] gap-10 lg:gap-14 items-start'}>
           <div className="space-y-7">
             <div>
               <p className="text-[13px] font-semibold text-[#7F1D1D] mb-2.5">

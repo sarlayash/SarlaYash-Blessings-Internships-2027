@@ -12,6 +12,15 @@
     font-family: var(--font-sans);
     color: #0f172a;
     background-color: #f8fafc;
+    max-width: 100%;
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    max-width: 100%;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
   }
 
   h1,
@@ -20,6 +29,18 @@
   h4 {
     font-family: var(--font-display);
   }
+}
+
+/* Mobile App Mode: zero accidental input zoom & crisp touch controls */
+html[data-device-mode="mobile"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html[data-device-mode="mobile"] select,
+html[data-device-mode="mobile"] textarea {
+  font-size: 16px !important;
+}
+
+html[data-device-mode="mobile"] button,
+html[data-device-mode="mobile"] a {
+  touch-action: manipulation;
 }
 
 .tabular-nums {

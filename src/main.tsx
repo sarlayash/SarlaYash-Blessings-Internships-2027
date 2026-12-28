@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
+import { DeviceModeProvider } from './lib/deviceMode.tsx';
 import './index.css';
 
 // Register service worker for offline shell & mobile app installability
@@ -13,4 +14,8 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(
+  <DeviceModeProvider>
+    <App />
+  </DeviceModeProvider>
+);

@@ -21,6 +21,7 @@ import {
   resolveOfferForIntern,
   triggerFileDownload,
 } from '../lib/defaults';
+import { useDeviceMode } from '../lib/deviceMode';
 import { InternRecord, InternStatus, OfferTemplate } from '../types';
 
 interface InternsViewProps {
@@ -60,6 +61,7 @@ export const InternsView: React.FC<InternsViewProps> = ({
   onSendSelected,
   onToggleBlockIntern,
 }) => {
+  const { isMobileMode } = useDeviceMode();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
@@ -425,6 +427,137 @@ export const InternsView: React.FC<InternsViewProps> = ({
               </button>
             )}
           </div>
+        ) : isMobileMode ? (
+          <ul className="divide-y divide-[#E2E8F0]">
+            {filtered.map((intern) => {
+              const resolved = resolveOfferForIntern(template, intern);
+              const isBlocked =
+                Boolean(intern.revoked) ||
+                blockedEmails.has(intern.email.trim().toLowerCase());
+              const statusText = isBlocked
+                ? 'Blocked'
+                : intern.status === 'accepted'
+                ? 'Accepted'
+                : intern.status === 'acknowledged'
+                ? 'Acknowledged'
+                : intern.status === 'sent'
+                ? 'Sent'
+                : intern.status === 'downloaded'
+                ? 'Downloaded'
+                : 'Ready';
+              const statusClass = isBlocked
+                ? 'text-[#991B1B] bg-[#FEF2F2] border-[#FECACA]'
+                : intern.status === 'accepted'
+                ? 'text-[#15803D] bg-[#F0FDF4] border-[#BBF7D0]'
+                : intern.status === 'acknowledged'
+                ? 'text-[#0369A1] bg-[#F0F9FF] border-[#BAE6FD]'
+                : intern.status === 'sent'
+                ? 'text-[#15803D] bg-[#F0FDF4] border-[#BBF7D0]'
+                : intern.status === 'downloaded'
+                ? 'text-[#1E3A8A] bg-[#EFF6FF] border-[#BFDBFE]'
+                : 'text-[#B45309] bg-[#FFFBEB] border-[#FDE68A]';
+              const checked = selectedIds.has(intern.id);
+
+              return (
+                <li key={intern.id} className="p-4 space-y-3 bg-white">
+                  <div className="flex items-start gap-3">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleOne(intern.id)}
+                      aria-label={`Select ${intern.name}`}
+                      className="mt-1 w-4 h-4 rounded border-[#CBD5E1] accent-[#0F172A] shrink-0"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onSelectIntern(intern)}
+                          className="text-left text-[15px] font-semibold text-[#0F172A] leading-snug break-words cursor-pointer"
+                        >
+                          {intern.name}
+                        </button>
+                        <span className={`px-2 py-0.5 text-[11px] font-semibold border rounded shrink-0 ${statusClass}`}>
+                          {statusText}
+                        </span>
+                      </div>
+                      <div className="text-[12.5px] font-mono text-[#64748B] break-all">
+                        {intern.email}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] text-[#64748B]">
+                        <span className="font-mono text-[#475569]">{intern.offerRef}</span>
+                        <span>·</span>
+                        <span>{resolved.role}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onSelectIntern(intern)}
+                      className="h-10 inline-flex items-center justify-center gap-1.5 text-[12.5px] font-medium text-[#0F172A] bg-[#F8FAFC] border border-[#CBD5E1] rounded-md cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      Preview
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDownloadPdf(intern)}
+                      className="h-10 inline-flex items-center justify-center gap-1.5 text-[12.5px] font-medium text-[#0F172A] bg-[#F8FAFC] border border-[#CBD5E1] rounded-md cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSendIntern(intern)}
+                      className="h-10 inline-flex items-center justify-center gap-1.5 text-[12.5px] font-semibold text-white bg-[#0F172A] rounded-md cursor-pointer"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      Send
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-[11px] text-[#94A3B8] tabular-nums">
+                      Updated{' '}
+                      {formatShortDateTime(
+                        intern.acceptedAt ||
+                          intern.acknowledgedAt ||
+                          intern.learnerLastSeenAt ||
+                          intern.sentAt ||
+                          intern.downloadedAt ||
+                          intern.updatedAt
+                      )}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onToggleBlockIntern(intern, !isBlocked)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium rounded border cursor-pointer ${
+                          isBlocked
+                            ? 'text-[#15803D] bg-[#F0FDF4] border-[#BBF7D0]'
+                            : 'text-[#991B1B] bg-[#FEF2F2] border-[#FECACA]'
+                        }`}
+                      >
+                        {isBlocked ? <Unlock className="w-3 h-3" /> : <Ban className="w-3 h-3" />}
+                        {isBlocked ? 'Unblock' : 'Block'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteBatch([intern])}
+                        className="p-1.5 text-[#94A3B8] hover:text-[#B91C1C] cursor-pointer"
+                        aria-label={`Delete ${intern.name}`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">

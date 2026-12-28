@@ -201,8 +201,8 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
         </div>
 
         {/* Action Strip */}
-        <div className="bg-white border-b border-[#E2E8F0] px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 p-1 bg-[#F1F5F9] rounded-md">
+        <div className="bg-white border-b border-[#E2E8F0] px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-1 p-1 bg-[#F1F5F9] rounded-md overflow-x-auto max-w-full">
             {(
               [
                 ['preview', 'Offer Letter'],
@@ -237,7 +237,7 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors cursor-pointer whitespace-nowrap shrink-0"
               title="Print offer letter"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -269,9 +269,9 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-6">
           {isBlocked && (
-            <div className="max-w-[794px] mx-auto mb-5 bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-5 py-3.5 flex items-center justify-between gap-3 text-[13px] text-[#991B1B]">
+            <div className="max-w-[794px] mx-auto mb-5 bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-[13px] text-[#991B1B]">
               <span>
                 <strong>Access Blocked &amp; Offer Revoked.</strong> This user cannot view, download, acknowledge, or accept this offer letter.
               </span>

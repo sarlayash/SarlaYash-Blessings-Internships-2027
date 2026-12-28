@@ -26,6 +26,7 @@ import {
   PROGRAM_FAQS,
   resolveOfferForIntern,
 } from '../lib/defaults';
+import { DeviceModeToggle, useDeviceMode } from '../lib/deviceMode';
 import { OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
 import {
   AppNotification,
@@ -78,6 +79,7 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
   onMarkAllBulletinsRead,
   onOpenIntroVideo,
 }) => {
+  const { isMobileMode } = useDeviceMode();
   const [tab, setTab] = useState<LearnerTab>('offer');
   const [checkedCriteria, setCheckedCriteria] = useState<Set<number>>(new Set());
   const [signature, setSignature] = useState(user.displayName || '');
@@ -262,56 +264,79 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
       {/* Header */}
-      <header className="h-16 bg-white border-b border-[#E2E8F0] px-4 lg:px-10 flex items-center justify-between gap-3 sticky top-0 z-20 no-print">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="text-[16px] font-bold tracking-tight text-[#0F172A] font-display whitespace-nowrap">
+      <header
+        className={`${
+          isMobileMode ? 'h-14 px-3' : 'h-16 px-4 lg:px-10'
+        } bg-white border-b border-[#E2E8F0] flex items-center justify-between gap-2 sticky top-0 z-20 no-print`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className={`${
+              isMobileMode ? 'text-[15px]' : 'text-[16px]'
+            } font-bold tracking-tight text-[#0F172A] font-display whitespace-nowrap`}
+          >
             OfferDesk
           </span>
-          <span className="text-[#CBD5E1]" aria-hidden="true">|</span>
-          <span className="text-[13px] font-medium text-[#475569] truncate">
-            Learner Portal
-          </span>
+          {!isMobileMode && (
+            <>
+              <span className="text-[#CBD5E1]" aria-hidden="true">|</span>
+              <span className="text-[13px] font-medium text-[#475569] truncate">
+                Learner Portal
+              </span>
+            </>
+          )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <DeviceModeToggle compact={isMobileMode} />
           <button
             type="button"
             onClick={onOpenIntroVideo}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#7F1D1D] bg-[#FEF2F2] border border-[#FECACA] rounded-md hover:bg-[#FEE2E2] cursor-pointer whitespace-nowrap"
+            className={`inline-flex items-center gap-1.5 ${
+              isMobileMode ? 'p-2' : 'px-3 py-2'
+            } text-[12.5px] font-medium text-[#7F1D1D] bg-[#FEF2F2] border border-[#FECACA] rounded-md hover:bg-[#FEE2E2] cursor-pointer whitespace-nowrap`}
+            aria-label="Watch intro video"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
-            <span className="hidden sm:inline">Intro Video</span>
+            {!isMobileMode && <span>Intro Video</span>}
           </button>
-          <div className="hidden md:block">
-            <PWAInstallButton variant="header" />
-          </div>
-          <button
-            type="button"
-            onClick={() => setTab('notifications')}
-            className="relative inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] cursor-pointer"
-          >
-            <Bell className="w-4 h-4" />
-            <span className="hidden sm:inline">Alerts</span>
-            {unreadCount > 0 && (
-              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#7F1D1D] text-white text-[10px] font-mono tabular-nums flex items-center justify-center">
-                {unreadCount}
-              </span>
-            )}
-          </button>
+          {!isMobileMode && (
+            <div className="hidden md:block">
+              <PWAInstallButton variant="header" />
+            </div>
+          )}
+          {!isMobileMode && (
+            <button
+              type="button"
+              onClick={() => setTab('notifications')}
+              className="relative inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] cursor-pointer"
+            >
+              <Bell className="w-4 h-4" />
+              <span>Alerts</span>
+              {unreadCount > 0 && (
+                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#7F1D1D] text-white text-[10px] font-mono tabular-nums flex items-center justify-center">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={onSignOut}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] cursor-pointer"
+            className={`inline-flex items-center gap-1.5 ${
+              isMobileMode ? 'p-2' : 'px-3 py-2'
+            } text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] cursor-pointer`}
+            aria-label="Sign out"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Sign out</span>
+            {!isMobileMode && <span>Sign out</span>}
           </button>
         </div>
       </header>
 
       {/* Official SarlaYash stage banner */}
       <section className="w-full bg-[#08080A] border-b-[3px] border-[#CAA040] no-print">
-        <div className="max-w-[1180px] mx-auto">
+        <div className={isMobileMode ? 'max-w-[560px] mx-auto' : 'max-w-[1180px] mx-auto'}>
           <img
             src={OFFICIAL_BANNER_URL}
             alt="SarlaYash Learning Solutions LLP"
@@ -322,7 +347,11 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
         </div>
       </section>
 
-      <main className="flex-1 max-w-[1180px] w-full mx-auto px-4 lg:px-10 py-6 space-y-6">
+      <main
+        className={`flex-1 w-full mx-auto space-y-5 ${
+          isMobileMode ? 'max-w-[560px] px-3 py-4 pb-24' : 'max-w-[1180px] px-4 lg:px-10 py-6 space-y-6'
+        }`}
+      >
         {/* Signed-in learner bar */}
         <div className="bg-white border border-[#E2E8F0] rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
@@ -380,7 +409,8 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
           />
         )}
 
-        {/* Navigation tabs */}
+        {/* Desktop Navigation tabs (Mobile uses fixed bottom app bar) */}
+        {!isMobileMode && (
         <div className="flex flex-wrap items-center gap-1.5 border-b border-[#E2E8F0] pb-3 no-print">
           {(
             [
@@ -414,6 +444,7 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
             </button>
           ))}
         </div>
+        )}
 
         {/* Bulletin Board Tab (visible even if no offer issued yet) */}
         {tab === 'bulletin' ? (
@@ -530,11 +561,13 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
                       {resolvedOffer.startDateFormatted} · {resolvedOffer.duration} · {resolvedOffer.workMode}
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className={isMobileMode ? 'grid grid-cols-1 gap-2 w-full' : 'flex flex-wrap items-center gap-2'}>
                     <button
                       type="button"
                       onClick={() => onDownloadPdf(offer)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] cursor-pointer"
+                      className={`inline-flex items-center justify-center gap-1.5 px-4 ${
+                        isMobileMode ? 'h-11 text-[13.5px]' : 'py-2 text-[13px]'
+                      } font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] cursor-pointer`}
                     >
                       <Download className="w-4 h-4" />
                       Download Offer PDF
@@ -543,7 +576,9 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setTab('accept')}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium text-white bg-[#15803D] rounded-md hover:bg-[#166534] cursor-pointer"
+                        className={`inline-flex items-center justify-center gap-1.5 px-4 ${
+                          isMobileMode ? 'h-11 text-[13.5px]' : 'py-2 text-[13px]'
+                        } font-medium text-white bg-[#15803D] rounded-md hover:bg-[#166534] cursor-pointer`}
                       >
                         <UserCheck className="w-4 h-4" />
                         Acknowledge &amp; Accept
@@ -553,8 +588,8 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
                 </div>
 
                 {offer.status === 'accepted' && (
-                  <div className="bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg px-5 py-3.5 flex items-center gap-2.5 text-[13px] text-[#14532D]">
-                    <CheckCircle2 className="w-5 h-5 text-[#15803D] shrink-0" />
+                  <div className="bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg px-4 sm:px-5 py-3.5 flex items-start gap-2.5 text-[13px] text-[#14532D]">
+                    <CheckCircle2 className="w-5 h-5 text-[#15803D] shrink-0 mt-0.5" />
                     <span>
                       You formally accepted this offer as <strong>{offer.acceptedSignature || offer.name}</strong> on{' '}
                       {formatShortDateTime(offer.acceptedAt)}.
@@ -562,7 +597,7 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
                   </div>
                 )}
 
-                <div className="bg-[#EEF2F6] border border-[#E2E8F0] rounded-lg p-4 lg:p-7 overflow-x-auto">
+                <div className={isMobileMode ? 'bg-transparent' : 'bg-[#EEF2F6] border border-[#E2E8F0] rounded-lg p-4 lg:p-7 overflow-x-auto'}>
                   <OfferLetterPreview offer={resolvedOffer} />
                 </div>
               </div>
@@ -873,12 +908,55 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
         )}
       </main>
 
-      <footer className="border-t border-[#E2E8F0] bg-white px-5 py-4 text-center text-[12px] text-[#64748B] no-print">
-        SarlaYash Learning Solutions LLP · Legacy of Values. Future of Learning. · Powered By Kapil ·{' '}
-        <a href="mailto:namaste@sarlayash.com" className="hover:text-[#0F172A]">
-          namaste@sarlayash.com
-        </a>
-      </footer>
+      {!isMobileMode && (
+        <footer className="border-t border-[#E2E8F0] bg-white px-5 py-4 text-center text-[12px] text-[#64748B] no-print">
+          SarlaYash Learning Solutions LLP · Legacy of Values. Future of Learning. · Powered By Kapil ·{' '}
+          <a href="mailto:namaste@sarlayash.com" className="hover:text-[#0F172A]">
+            namaste@sarlayash.com
+          </a>
+        </footer>
+      )}
+
+      {/* Native Mobile App Bottom Tab Bar for Learners */}
+      {isMobileMode && (
+        <nav
+          aria-label="Learner mobile navigation"
+          className="fixed inset-x-0 bottom-0 z-30 bg-white border-t border-[#E2E8F0] grid grid-cols-5 max-w-[560px] mx-auto shadow-[0_-4px_16px_rgba(15,23,42,0.06)] no-print"
+          style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+        >
+          {(
+            [
+              ['offer', 'Offer', <FileText key="f" className="w-4 h-4" />, 0],
+              ['bulletin', 'Board', <Megaphone key="b" className="w-4 h-4" />, unreadBulletinsCount],
+              ['accept', 'Accept', <UserCheck key="u" className="w-4 h-4" />, 0],
+              ['ask', 'Ask', <MessageSquare key="m" className="w-4 h-4" />, 0],
+              ['notifications', 'Alerts', <Bell key="n" className="w-4 h-4" />, unreadCount],
+            ] as Array<[LearnerTab, string, React.ReactNode, number]>
+          ).map(([key, label, icon, badge]) => {
+            const active = tab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setTab(key)}
+                className={`h-[60px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold cursor-pointer ${
+                  active ? 'text-[#0F172A]' : 'text-[#64748B]'
+                }`}
+              >
+                <span className="relative">
+                  {icon}
+                  {badge > 0 && (
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#7F1D1D] text-white text-[9.5px] font-mono tabular-nums flex items-center justify-center">
+                      {badge > 99 ? '99' : badge}
+                    </span>
+                  )}
+                </span>
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
     </div>
   );
 };
