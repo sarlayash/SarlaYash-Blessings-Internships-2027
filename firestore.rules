@@ -1,16 +1,17 @@
 rules_version = '2';
 
-// Unified, hardened Firestore security rules for project: sarlayash-mission-day-2
-// Covers BOTH:
-//   1. OfferDesk (Admin: kapilnarula27july@gmail.com | Learners: verified non-blocked Google users)
+// Rebuilt, hardened Firestore security rules for project: sarlayash-mission-day-2
+// Covers:
+//   1. OfferDesk Admin (kapilnarula27july@gmail.com) & Verified Google Learners
 //   2. Live Revocation-Aware QR Registry (`offer_registry/{offerRef}`, public get-only, no listing)
-//   3. Preserved Mission Day 2 collections (hardened to stop cross-user scraping/tampering)
+//   3. Fake-Account Blocking (`blocked_users`), Notifications, and Bulletin Board
+//   4. Hardened Mission Day 2 Collections (no cross-user reads or overwrites)
 //
 // Apply in Firebase Console -> Firestore Database -> Rules -> Paste -> Publish.
 service cloud.firestore {
   match /databases/{database}/documents {
     // =========================================================
-    // Helper Functions (OfferDesk)
+    // Core Identity & Validation Helpers
     // =========================================================
     function isSignedIn() {
       return request.auth != null
@@ -18,9 +19,13 @@ service cloud.firestore {
         && request.auth.token.email is string;
     }
 
+    function currentEmail() {
+      return request.auth.token.email.lower();
+    }
+
     function isFixedAdmin() {
       return isSignedIn()
-        && request.auth.token.email.lower() == 'kapilnarula27july@gmail.com';
+        && currentEmail() == 'kapilnarula27july@gmail.com';
     }
 
     function isAdminOwner(userId) {
@@ -29,22 +34,114 @@ service cloud.firestore {
 
     function isBlocked() {
       return isSignedIn()
-        && exists(/databases/$(database)/documents/blocked_users/$(request.auth.token.email.lower()));
+        && exists(/databases/$(database)/documents/blocked_users/$(currentEmail()));
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[A-Za-z0-9_\\-]+$');
+    }
+
+    function isValidEmailKey(emailKey) {
+      return emailKey is string
+        && emailKey.size() >= 5
+        && emailKey.size() <= 254
+        && emailKey == emailKey.lower()
+        && emailKey.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isOptionalBoundedString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidLearnerOfferUpdate() {
+      let allowedFields = [
+        'status',
+        'downloadCount',
+        'downloadedAt',
+        'learnerLastSeenAt',
+        'learnerViewCount',
+        'acknowledgedAt',
+        'acknowledgedCriteria',
+        'acceptedAt',
+        'acceptedSignature',
+        'learnerNote',
+        'updatedAt'
+      ];
+      let next = request.resource.data;
+      let prev = resource.data;
+      return next.diff(prev).affectedKeys().hasOnly(allowedFields)
+        && next.status in ['ready', 'downloaded', 'sent', 'acknowledged', 'accepted']
+        && (prev.status != 'accepted' || next.status == 'accepted')
+        && next.get('downloadCount', 0) >= prev.get('downloadCount', 0)
+        && next.get('learnerViewCount', 0) >= prev.get('learnerViewCount', 0)
+        && (!('acknowledgedCriteria' in next)
+          || (next.acknowledgedCriteria is list && next.acknowledgedCriteria.size() <= 15))
+        && isOptionalBoundedString(next, 'acceptedSignature', 120)
+        && isOptionalBoundedString(next, 'learnerNote', 600);
+    }
+
+    function isValidLearnerNotification(data) {
+      return data.keys().size() <= 16
+        && data.actorEmail is string
+        && data.actorEmail.lower() == currentEmail()
+        && data.recipientEmail is string
+        && (
+          data.recipientEmail.lower() == 'kapilnarula27july@gmail.com'
+          || data.recipientEmail.lower() == currentEmail()
+        )
+        && data.read == false
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 140
+        && data.message is string
+        && data.message.size() <= 600
+        && data.type in [
+          'learner_signin',
+          'offer_viewed',
+          'offer_downloaded',
+          'offer_acknowledged',
+          'offer_accepted',
+          'learner_question'
+        ];
+    }
+
+    function isValidBulletin(data) {
+      return data.keys().size() <= 20
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 140
+        && data.message is string
+        && data.message.size() <= 2000
+        && data.format in ['banner', 'text']
+        && data.tone in ['info', 'important', 'celebration', 'urgent']
+        && data.active is bool
+        && isOptionalBoundedString(data, 'bannerUrl', 500)
+        && isOptionalBoundedString(data, 'bannerDataUrl', 220000)
+        && isOptionalBoundedString(data, 'ctaLabel', 80)
+        && isOptionalBoundedString(data, 'ctaUrl', 500);
+    }
+
+    function isAssignmentOwner(data) {
+      return data.get('userId', '') == request.auth.uid
+        || data.get('email', '').lower() == currentEmail();
     }
 
     // =========================================================
     // OfferDesk: Admin-Private Settings, Interns & Audit Log
     // =========================================================
     match /users/{userId}/settings/{docId} {
-      allow read, write: if isAdminOwner(userId);
+      allow read, write: if isAdminOwner(userId) && isValidId(docId);
     }
 
     match /users/{userId}/interns/{internId} {
-      allow read, write: if isAdminOwner(userId);
+      allow read, write: if isAdminOwner(userId) && isValidId(internId);
     }
 
     match /users/{userId}/activity/{activityId} {
-      allow read, write: if isAdminOwner(userId);
+      allow read, write: if isAdminOwner(userId) && isValidId(activityId);
     }
 
     // =========================================================
@@ -52,12 +149,15 @@ service cloud.firestore {
     // =========================================================
     match /blocked_users/{emailLower} {
       allow get: if isFixedAdmin()
-        || (isSignedIn() && request.auth.token.email.lower() == emailLower);
+        || (isSignedIn() && currentEmail() == emailLower);
       allow list, delete: if isFixedAdmin();
       allow create, update: if isFixedAdmin()
+        && isValidEmailKey(emailLower)
         && emailLower != 'kapilnarula27july@gmail.com'
         && request.resource.data.email is string
-        && request.resource.data.email.lower() == emailLower;
+        && request.resource.data.email.lower() == emailLower
+        && isOptionalBoundedString(request.resource.data, 'name', 120)
+        && isOptionalBoundedString(request.resource.data, 'reason', 300);
     }
 
     // =========================================================
@@ -67,44 +167,31 @@ service cloud.firestore {
       allow get: if isFixedAdmin()
         || (isSignedIn()
           && !isBlocked()
-          && request.auth.token.email.lower() == emailLower
+          && currentEmail() == emailLower
           && resource.data.get('revoked', false) != true);
-      allow list, create, delete: if isFixedAdmin();
+      allow list, delete: if isFixedAdmin();
+      allow create: if isFixedAdmin() && isValidEmailKey(emailLower);
       allow update: if isFixedAdmin()
         || (isSignedIn()
           && !isBlocked()
-          && request.auth.token.email.lower() == emailLower
+          && currentEmail() == emailLower
           && resource.data.get('revoked', false) != true
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'status',
-            'downloadCount',
-            'downloadedAt',
-            'learnerLastSeenAt',
-            'learnerViewCount',
-            'acknowledgedAt',
-            'acknowledgedCriteria',
-            'acceptedAt',
-            'acceptedSignature',
-            'learnerNote',
-            'updatedAt'
-          ])
-          && request.resource.data.status in ['ready', 'downloaded', 'sent', 'acknowledged', 'accepted']
-          && (resource.data.status != 'accepted' || request.resource.data.status == 'accepted')
-          && request.resource.data.get('downloadCount', 0) >= resource.data.get('downloadCount', 0)
-          && request.resource.data.get('learnerViewCount', 0) >= resource.data.get('learnerViewCount', 0)
-          && (!('acceptedSignature' in request.resource.data) || (request.resource.data.acceptedSignature is string && request.resource.data.acceptedSignature.size() <= 120))
-          && (!('learnerNote' in request.resource.data) || (request.resource.data.learnerNote is string && request.resource.data.learnerNote.size() <= 600)));
+          && isValidLearnerOfferUpdate());
     }
 
     // =========================================================
     // OfferDesk: Live QR Verification Registry (Privacy-Safe)
     // Public get-by-exact-offerRef ONLY (cannot enumerate/list).
-    // No full email or private notes stored; shows active/revoked status.
+    // Stores only masked email + active/revoked status.
     // =========================================================
     match /offer_registry/{offerRef} {
-      allow get: if true;
+      allow get: if isValidId(offerRef);
       allow list: if isFixedAdmin();
-      allow create, update, delete: if isFixedAdmin();
+      allow create, update: if isFixedAdmin()
+        && isValidId(offerRef)
+        && request.resource.data.status in ['active', 'revoked']
+        && isOptionalBoundedString(request.resource.data, 'revokedReason', 240);
+      allow delete: if isFixedAdmin() && isValidId(offerRef);
     }
 
     // =========================================================
@@ -112,37 +199,17 @@ service cloud.firestore {
     // =========================================================
     match /notifications/{notifId} {
       allow create: if isFixedAdmin()
-        || (isSignedIn()
-          && !isBlocked()
-          && request.resource.data.actorEmail.lower() == request.auth.token.email.lower()
-          && request.resource.data.recipientEmail is string
-          && request.resource.data.read == false
-          && request.resource.data.title is string
-          && request.resource.data.title.size() > 0
-          && request.resource.data.title.size() <= 140
-          && request.resource.data.message is string
-          && request.resource.data.message.size() <= 600
-          && request.resource.data.type in [
-            'learner_signin',
-            'offer_viewed',
-            'offer_downloaded',
-            'offer_acknowledged',
-            'offer_accepted',
-            'learner_question'
-          ]
-          && (
-            request.resource.data.recipientEmail.lower() == 'kapilnarula27july@gmail.com'
-            || request.resource.data.recipientEmail.lower() == request.auth.token.email.lower()
-          ));
+        || (isSignedIn() && !isBlocked() && isValidLearnerNotification(request.resource.data));
       allow read: if isFixedAdmin()
         || (isSignedIn()
           && !isBlocked()
-          && resource.data.recipientEmail.lower() == request.auth.token.email.lower());
+          && resource.data.recipientEmail.lower() == currentEmail());
       allow update: if isFixedAdmin()
         || (isSignedIn()
           && !isBlocked()
-          && resource.data.recipientEmail.lower() == request.auth.token.email.lower()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']));
+          && resource.data.recipientEmail.lower() == currentEmail()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+          && request.resource.data.read is bool);
       allow delete: if isFixedAdmin();
     }
 
@@ -155,18 +222,9 @@ service cloud.firestore {
           && !isBlocked()
           && resource.data.active == true);
       allow create, update: if isFixedAdmin()
-        && request.resource.data.title is string
-        && request.resource.data.title.size() > 0
-        && request.resource.data.title.size() <= 140
-        && request.resource.data.message is string
-        && request.resource.data.message.size() <= 2000
-        && request.resource.data.format in ['banner', 'text']
-        && request.resource.data.tone in ['info', 'important', 'celebration', 'urgent']
-        && request.resource.data.active is bool
-        && (!('bannerUrl' in request.resource.data) || (request.resource.data.bannerUrl is string && request.resource.data.bannerUrl.size() <= 500))
-        && (!('bannerDataUrl' in request.resource.data) || (request.resource.data.bannerDataUrl is string && request.resource.data.bannerDataUrl.size() <= 220000))
-        && (!('ctaUrl' in request.resource.data) || (request.resource.data.ctaUrl is string && request.resource.data.ctaUrl.size() <= 500));
-      allow delete: if isFixedAdmin();
+        && isValidId(bulletinId)
+        && isValidBulletin(request.resource.data);
+      allow delete: if isFixedAdmin() && isValidId(bulletinId);
     }
 
     // =========================================================
@@ -204,25 +262,13 @@ service cloud.firestore {
 
     match /mission_assignments/{assignmentId} {
       allow read: if isFixedAdmin()
-        || (isSignedIn() && (
-          resource.data.get('userId', '') == request.auth.uid
-          || resource.data.get('email', '').lower() == request.auth.token.email.lower()
-        ));
+        || (isSignedIn() && isAssignmentOwner(resource.data));
       allow create: if isFixedAdmin()
-        || (isSignedIn() && (
-          request.resource.data.get('userId', '') == request.auth.uid
-          || request.resource.data.get('email', '').lower() == request.auth.token.email.lower()
-        ));
+        || (isSignedIn() && isAssignmentOwner(request.resource.data));
       allow update: if isFixedAdmin()
         || (isSignedIn()
-          && (
-            resource.data.get('userId', '') == request.auth.uid
-            || resource.data.get('email', '').lower() == request.auth.token.email.lower()
-          )
-          && (
-            request.resource.data.get('userId', '') == request.auth.uid
-            || request.resource.data.get('email', '').lower() == request.auth.token.email.lower()
-          ));
+          && isAssignmentOwner(resource.data)
+          && isAssignmentOwner(request.resource.data));
       allow delete: if isFixedAdmin();
     }
 

@@ -158,8 +158,11 @@ test('Firestore rules are unified, hardened, and synced with RECOMMENDED_FIRESTO
   assert.doesNotMatch(assignmentBlock, /allow\s+create,\s*update:/);
   const updateRuleMatch = assignmentBlock.match(/allow\s+update:\s*if([\s\S]*?);/);
   assert.ok(updateRuleMatch, 'mission_assignments must have an explicit allow update rule');
-  assert.match(updateRuleMatch[1], /resource\.data\.get\('userId'/);
-  assert.match(updateRuleMatch[1], /request\.resource\.data\.get\('userId'/);
+  assert.match(updateRuleMatch[1], /isAssignmentOwner\(resource\.data\)/);
+  assert.match(updateRuleMatch[1], /isAssignmentOwner\(request\.resource\.data\)/);
+  assert.match(rules, /function\s+isValidId\(id\)/);
+  assert.match(rules, /function\s+isValidEmailKey\(emailKey\)/);
+  assert.match(rules, /acknowledgedCriteria\s+is\s+list\s+&&\s+next\.acknowledgedCriteria\.size\(\)\s*<=\s*15/);
 
   // Ensure public create rules are bounded against unbounded spam payloads
   assert.match(rules, /match\s+\/ecosystem_metrics\/\{docId\}[\s\S]*?allow\s+create:\s*if\s+request\.resource\.data\.keys\(\)\.size\(\)\s*<=\s*10;/);
@@ -179,7 +182,9 @@ test('Firestore rules are unified, hardened, and synced with RECOMMENDED_FIRESTO
   assert.ok(match, 'Could not find RECOMMENDED_FIRESTORE_RULES template literal in src/lib/firebase.ts');
   const adminEmailMatch = firebaseSource.match(/export const ADMIN_EMAIL = '([^']+)';/);
   assert.ok(adminEmailMatch, 'Could not find ADMIN_EMAIL in src/lib/firebase.ts');
-  const renderedRules = match[1].replaceAll('${ADMIN_EMAIL}', adminEmailMatch[1]);
+  const renderedRules = match[1]
+    .replaceAll('${ADMIN_EMAIL}', adminEmailMatch[1])
+    .replaceAll('\\\\', '\\');
   const normalize = (s: string) =>
     s
       .replace(/\/\/[^\n]*/g, '')
