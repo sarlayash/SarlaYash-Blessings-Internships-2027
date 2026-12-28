@@ -4,14 +4,14 @@ import { APP_LOGO_URL } from '../lib/brand';
 type CurtainPhase = 'hold' | 'parting' | 'done';
 
 const DUST_MOTES = [
-  { left: '18%', top: '68%', size: 3, delay: '0ms', dur: '2.4s' },
-  { left: '31%', top: '52%', size: 4, delay: '160ms', dur: '2.6s' },
-  { left: '44%', top: '76%', size: 3, delay: '90ms', dur: '2.2s' },
-  { left: '51%', top: '40%', size: 5, delay: '40ms', dur: '2.8s' },
-  { left: '58%', top: '64%', size: 3, delay: '200ms', dur: '2.5s' },
-  { left: '67%', top: '48%', size: 4, delay: '110ms', dur: '2.7s' },
-  { left: '75%', top: '72%', size: 3, delay: '260ms', dur: '2.3s' },
-  { left: '84%', top: '56%', size: 3, delay: '140ms', dur: '2.6s' },
+  { left: '18%', top: '68%', size: 3, delay: '0ms', dur: '6.5s' },
+  { left: '31%', top: '52%', size: 4, delay: '600ms', dur: '7.4s' },
+  { left: '44%', top: '76%', size: 3, delay: '250ms', dur: '6.2s' },
+  { left: '51%', top: '40%', size: 5, delay: '100ms', dur: '8.0s' },
+  { left: '58%', top: '64%', size: 3, delay: '850ms', dur: '7.2s' },
+  { left: '67%', top: '48%', size: 4, delay: '400ms', dur: '7.8s' },
+  { left: '75%', top: '72%', size: 3, delay: '1100ms', dur: '6.8s' },
+  { left: '84%', top: '56%', size: 3, delay: '500ms', dur: '7.5s' },
 ];
 
 function shouldShowRoyalCurtain(): boolean {
@@ -42,16 +42,16 @@ export const RoyalCurtain: React.FC = () => {
   useEffect(() => {
     if (phase === 'done') return;
 
-    // Gentle hushed royal hold before the grand velvet parting
+    // Brief hushed royal hold before the 8.8s slow-motion velvet parting (~10s total)
     if (phase === 'hold') {
       const openTimer = window.setTimeout(() => {
         setPhase('parting');
-      }, 950);
+      }, 1200);
       return () => window.clearTimeout(openTimer);
     }
 
-    // Unmount cleanly once curtains finish gliding off-stage
-    const doneDelay = fastExit ? 520 : 1650;
+    // Unmount cleanly once curtains finish their 10-second slow-motion glide
+    const doneDelay = fastExit ? 560 : 8800;
     const doneTimer = window.setTimeout(() => {
       setPhase('done');
     }, doneDelay);
@@ -204,15 +204,15 @@ export const RoyalCurtain: React.FC = () => {
         </div>
       </div>
 
-      {/* Subtle Skip Control for repeat visits */}
-      {!isParting && (
+      {/* Subtle Skip Control stays clickable throughout the slow-motion reveal */}
+      {!fastExit && (
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
             handleSkip();
           }}
-          className="fixed bottom-6 right-5 sm:bottom-8 sm:right-8 z-30 min-h-[40px] px-4 py-1.5 rounded-full bg-black/45 hover:bg-black/65 border border-[#CAA040]/50 text-[#F8E7BA] text-[12px] font-medium tracking-[0.12em] uppercase backdrop-blur-sm transition-colors cursor-pointer"
+          className="fixed bottom-6 right-5 sm:bottom-8 sm:right-8 z-30 pointer-events-auto min-h-[40px] px-4 py-1.5 rounded-full bg-black/45 hover:bg-black/65 border border-[#CAA040]/50 text-[#F8E7BA] text-[12px] font-medium tracking-[0.12em] uppercase backdrop-blur-sm transition-colors cursor-pointer"
         >
           Skip
         </button>
