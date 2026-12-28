@@ -27,7 +27,7 @@ import {
   resolveOfferForIntern,
 } from '../lib/defaults';
 import { DeviceModeToggle, useDeviceMode } from '../lib/deviceMode';
-import { OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
+import { APP_LOGO_URL, OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
 import {
   AppNotification,
   BlockedUserRecord,
@@ -198,9 +198,16 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
         <header className="h-16 bg-white border-b border-[#E2E8F0] px-4 lg:px-10 flex items-center justify-between gap-3">
-          <span className="text-[16px] font-bold tracking-tight text-[#0F172A] font-display">
-            OfferDesk
-          </span>
+          <div className="flex items-center gap-2 min-w-0">
+            <img
+              src={APP_LOGO_URL}
+              alt="SarlaYash OfferDesk logo"
+              className="w-7 h-7 rounded-md bg-black object-contain shrink-0 border border-[#CBD5E1]/70"
+            />
+            <span className="text-[16px] font-bold tracking-tight text-[#0F172A] font-display">
+              OfferDesk
+            </span>
+          </div>
           <button
             type="button"
             onClick={onSignOut}
@@ -270,6 +277,11 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
         } bg-white border-b border-[#E2E8F0] flex items-center justify-between gap-2 sticky top-0 z-20 no-print`}
       >
         <div className="flex items-center gap-2 min-w-0">
+          <img
+            src={APP_LOGO_URL}
+            alt="SarlaYash OfferDesk logo"
+            className={`${isMobileMode ? 'w-7 h-7' : 'w-8 h-8'} rounded-md bg-black object-contain shrink-0 border border-[#CBD5E1]/70`}
+          />
           <span
             className={`${
               isMobileMode ? 'text-[15px]' : 'text-[16px]'

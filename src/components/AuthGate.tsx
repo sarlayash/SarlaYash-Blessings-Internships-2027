@@ -15,7 +15,7 @@ import {
 } from '../lib/defaults';
 import { DeviceModeToggle, useDeviceMode } from '../lib/deviceMode';
 import { ADMIN_EMAIL } from '../lib/firebase';
-import { OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
+import { APP_LOGO_URL, OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
 import { OfferLetterPreview } from './OfferLetterPreview';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -61,9 +61,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           isMobileMode ? 'h-14 px-3' : 'h-16 px-5 lg:px-12'
         } border-b border-[#E2E8F0] bg-white flex items-center justify-between gap-2 sticky top-0 z-20`}
       >
-        <span className={`${isMobileMode ? 'text-[16px]' : 'text-[18px]'} font-bold tracking-tight text-[#0F172A] whitespace-nowrap shrink-0 font-display`}>
-          OfferDesk
-        </span>
+        <div className="flex items-center gap-2 min-w-0 shrink-0">
+          <img
+            src={APP_LOGO_URL}
+            alt="SarlaYash OfferDesk logo"
+            className={`${isMobileMode ? 'w-7 h-7' : 'w-8 h-8'} rounded-md bg-black object-contain shrink-0 border border-[#CBD5E1]/70`}
+          />
+          <span className={`${isMobileMode ? 'text-[15.5px]' : 'text-[18px]'} font-bold tracking-tight text-[#0F172A] whitespace-nowrap shrink-0 font-display`}>
+            OfferDesk
+          </span>
+        </div>
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           <DeviceModeToggle compact={isMobileMode} />
           {!isMobileMode && (

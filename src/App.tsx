@@ -82,6 +82,7 @@ import {
   upsertLocalSharedOffer,
 } from './lib/localCache';
 import {
+  APP_LOGO_URL,
   downloadBulkOfferZip,
   downloadOfferPdf,
   OFFICIAL_BANNER_URL,
@@ -2185,10 +2186,17 @@ export default function App() {
               style={{ aspectRatio: '1247 / 333' }}
             />
           </div>
-          <div className="h-12 px-5 flex items-center justify-between border-b border-[#E2E8F0]">
-            <span className="text-[15.5px] font-bold tracking-tight text-[#0F172A] font-display whitespace-nowrap">
-              OfferDesk
-            </span>
+          <div className="h-12 px-4 flex items-center justify-between border-b border-[#E2E8F0]">
+            <div className="flex items-center gap-2 min-w-0">
+              <img
+                src={APP_LOGO_URL}
+                alt="SarlaYash OfferDesk logo"
+                className="w-7 h-7 rounded-md bg-black object-contain shrink-0 border border-[#CBD5E1]/70"
+              />
+              <span className="text-[15.5px] font-bold tracking-tight text-[#0F172A] font-display whitespace-nowrap">
+                OfferDesk
+              </span>
+            </div>
             <span className="text-[11px] font-mono text-[#64748B]">2027</span>
           </div>
 
@@ -2285,7 +2293,14 @@ export default function App() {
                 />
               </div>
               <div className="h-12 px-4 flex items-center justify-between border-b border-[#E2E8F0]">
-                <span className="text-[15.5px] font-bold text-[#0F172A] font-display">OfferDesk</span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <img
+                    src={APP_LOGO_URL}
+                    alt="SarlaYash OfferDesk logo"
+                    className="w-7 h-7 rounded-md bg-black object-contain shrink-0 border border-[#CBD5E1]/70"
+                  />
+                  <span className="text-[15.5px] font-bold text-[#0F172A] font-display">OfferDesk</span>
+                </div>
                 <button
                   type="button"
                   onClick={() => setMobileNavOpen(false)}
@@ -2362,6 +2377,13 @@ export default function App() {
                 >
                   <Menu className="w-5 h-5" />
                 </button>
+              )}
+              {isMobileMode && (
+                <img
+                  src={APP_LOGO_URL}
+                  alt="SarlaYash OfferDesk logo"
+                  className="w-7 h-7 rounded-md bg-black object-contain shrink-0 border border-[#CBD5E1]/70"
+                />
               )}
               <h1 className={`${isMobileMode ? 'text-[16px]' : 'text-[17px]'} font-bold text-[#0F172A] truncate`}>
                 {viewTitles[view].title}

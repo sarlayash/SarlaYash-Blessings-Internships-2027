@@ -8,7 +8,7 @@ import {
   Search,
   ShieldCheck,
 } from 'lucide-react';
-import { OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
+import { APP_LOGO_URL, OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
 import { verifyOfferToken } from '../lib/verification';
 
 interface VerifyViewProps {
@@ -47,6 +47,11 @@ export const VerifyView: React.FC<VerifyViewProps> = ({ initialToken, onBack }) 
             Back
           </button>
           <span className="text-[#CBD5E1]" aria-hidden="true">|</span>
+          <img
+            src={APP_LOGO_URL}
+            alt="SarlaYash OfferDesk logo"
+            className="w-7 h-7 rounded-md bg-black object-contain shrink-0 border border-[#CBD5E1]/70"
+          />
           <span className="text-[16px] font-bold tracking-tight text-[#0F172A] font-display truncate">
             OfferDesk Verification
           </span>

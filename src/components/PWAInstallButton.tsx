@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Download, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { APP_LOGO_URL } from '../lib/pdfGenerator';
 
 interface PWAInstallButtonProps {
   variant?: 'header' | 'banner' | 'sidebar';
@@ -56,10 +57,17 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             className="w-full max-w-sm bg-white border border-[#E2E8F0] rounded-lg shadow-xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3 border-b border-[#F1F5F9]">
-              <h3 className="text-[16px] font-semibold text-[#0F172A]">
-                {isIOS ? 'Install on iPhone / iPad' : 'Install OfferDesk App'}
-              </h3>
+            <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-3 border-b border-[#F1F5F9]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src={APP_LOGO_URL}
+                  alt="OfferDesk app icon"
+                  className="w-9 h-9 rounded-lg bg-black object-contain shrink-0 border border-[#CBD5E1]/70"
+                />
+                <h3 className="text-[16px] font-semibold text-[#0F172A] truncate">
+                  {isIOS ? 'Install on iPhone / iPad' : 'Install OfferDesk App'}
+                </h3>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowGuide(false)}

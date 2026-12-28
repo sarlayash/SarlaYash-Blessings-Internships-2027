@@ -9,6 +9,7 @@ const resolvedBase =
     ? import.meta.env.BASE_URL
     : '/';
 export const OFFICIAL_BANNER_URL = `${resolvedBase}assets/aistudio/banner_offer_85a909aa.jpg`;
+export const APP_LOGO_URL = `${resolvedBase}app-logo.png`;
 // Native banner dimensions: 1247 x 333 (aspect ratio 3.7447:1)
 const BANNER_ASPECT_RATIO = 1247 / 333;
 
