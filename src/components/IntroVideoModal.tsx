@@ -21,11 +21,9 @@ import emeraldBanner from '../assets/images/bulletin_milestone_gold_179844552967
 import studioPhoto from '../assets/images/intro_learning_studio_1798445488348.jpg';
 import { OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
 
-interface IntroScene {
+export interface IntroScene {
   id: number;
   label: string;
-  startSec: number;
-  endSec: number;
   background: string;
   narration: string;
   eyebrow: string;
@@ -35,14 +33,13 @@ interface IntroScene {
   accent: string;
 }
 
-const TOTAL_SECONDS = 60;
+export const SCENE_TAIL_PAUSE_SEC = 0.75;
+export const SPEECH_RATES = [0.9, 1.0, 1.15, 1.25] as const;
 
-const SCENES: IntroScene[] = [
+export const INTRO_SCENES: IntroScene[] = [
   {
     id: 0,
     label: 'Welcome',
-    startSec: 0,
-    endSec: 10,
     background: obsidianBanner,
     eyebrow: 'SarlaYash Learning Solutions LLP',
     headline: 'Welcome to OfferDesk — Blessings Internships 2027',
@@ -54,8 +51,6 @@ const SCENES: IntroScene[] = [
   {
     id: 1,
     label: 'Programme',
-    startSec: 10,
-    endSec: 20,
     background: studioPhoto,
     eyebrow: 'Cohort Schedule',
     headline: 'Flexible. Focused. 100% Online.',
@@ -73,8 +68,6 @@ const SCENES: IntroScene[] = [
   {
     id: 2,
     label: 'Domains',
-    startSec: 20,
-    endSec: 30,
     background: obsidianBanner,
     eyebrow: 'Real Technical Work',
     headline: 'Build Portfolio & GitHub Proof of Work',
@@ -93,8 +86,6 @@ const SCENES: IntroScene[] = [
   {
     id: 3,
     label: 'Clarity',
-    startSec: 30,
-    endSec: 40,
     background: studioPhoto,
     eyebrow: 'Before You Join',
     headline: 'Clarity Over Confusion. Always.',
@@ -112,8 +103,6 @@ const SCENES: IntroScene[] = [
   {
     id: 4,
     label: 'OfferDesk',
-    startSec: 40,
-    endSec: 50,
     background: obsidianBanner,
     eyebrow: 'Verified Portal',
     headline: 'QR-Verified Offers & Live Bulletin Board',
@@ -131,8 +120,6 @@ const SCENES: IntroScene[] = [
   {
     id: 5,
     label: 'Join Us',
-    startSec: 50,
-    endSec: 60,
     background: emeraldBanner,
     eyebrow: 'Legacy of Values · Future of Learning',
     headline: 'Ready to Begin Your 2027 Journey?',
@@ -143,8 +130,76 @@ const SCENES: IntroScene[] = [
   },
 ];
 
+/**
+ * Splits a scene's script into natural sentence chunks so browser TTS never hits
+ * long-utterance cut-offs and captions stay synced with the spoken sentence.
+ * Very short trailing sentences are grouped smoothly with the previous phrase.
+ */
+export function splitNarrationSentences(text: string): string[] {
+  const rawParts = text
+    .trim()
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const clauseParts: string[] = [];
+  for (const part of rawParts) {
+    const words = part.split(/\s+/).length;
+    if (words > 20 && part.includes(',')) {
+      // Split gently near the midpoint comma so every TTS chunk stays well under browser length limits
+      const commaPositions = [...part.matchAll(/,\s+/g)].map((m) => m.index ?? -1).filter((idx) => idx > 15);
+      const mid = Math.floor(part.length / 2);
+      const bestComma = commaPositions.reduce<number | null>((best, pos) => {
+        if (best === null) return pos;
+        return Math.abs(pos - mid) < Math.abs(best - mid) ? pos : best;
+      }, null);
+      if (bestComma !== null && bestComma > 0) {
+        const left = part.slice(0, bestComma + 1).trim();
+        const right = part.slice(bestComma + 1).trim();
+        if (left && right) {
+          clauseParts.push(left, right);
+          continue;
+        }
+      }
+    }
+    clauseParts.push(part);
+  }
+
+  if (clauseParts.length <= 1) return clauseParts;
+
+  const grouped: string[] = [];
+  for (const part of clauseParts) {
+    const words = part.split(/\s+/).length;
+    if (grouped.length > 0 && words <= 4) {
+      grouped[grouped.length - 1] = `${grouped[grouped.length - 1]} ${part}`;
+    } else {
+      grouped.push(part);
+    }
+  }
+  return grouped;
+}
+
+export function estimateSentenceDurationSec(sentence: string, rate = 1.0): number {
+  const safeRate = Math.max(0.7, Math.min(1.6, rate));
+  const words = sentence
+    .trim()
+    .split(/\s+/)
+    .filter((w) => /[A-Za-z0-9]/.test(w)).length;
+  const commas = (sentence.match(/[,;—-]/g) || []).length;
+  const stops = (sentence.match(/[.!?]/g) || []).length;
+  const baseSec = words / 2.48 + commas * 0.2 + stops * 0.34;
+  return Math.max(1.5, baseSec / safeRate);
+}
+
+export function estimateSceneDurationSec(narration: string, rate = 1.0): number {
+  const sentences = splitNarrationSentences(narration);
+  const spoken = sentences.reduce((sum, s) => sum + estimateSentenceDurationSec(s, rate), 0);
+  const interSentenceGap = Math.max(0, sentences.length - 1) * 0.16;
+  return Number((spoken + interSentenceGap + SCENE_TAIL_PAUSE_SEC).toFixed(2));
+}
+
 function formatTime(sec: number): string {
-  const clamped = Math.max(0, Math.min(TOTAL_SECONDS, Math.floor(sec)));
+  const clamped = Math.max(0, Math.round(sec));
   const m = Math.floor(clamped / 60);
   const s = clamped % 60;
   return `${m}:${String(s).padStart(2, '0')}`;
@@ -181,7 +236,9 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
   onClose,
 }) => {
   const [playing, setPlaying] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
+  const [sceneIndex, setSceneIndex] = useState(0);
+  const [sceneElapsed, setSceneElapsed] = useState(0);
+  const [sentenceIndex, setSentenceIndex] = useState(0);
   const [voiceMuted, setVoiceMuted] = useState(false);
   const [musicMuted, setMusicMuted] = useState(false);
   const [showCaptions, setShowCaptions] = useState(true);
@@ -189,26 +246,113 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
   const [copiedLink, setCopiedLink] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoiceUri, setSelectedVoiceUri] = useState<string>('');
+  const [speechRate, setSpeechRate] = useState<number>(1.0);
+  const [measuredDurations, setMeasuredDurations] = useState<Record<number, number>>({});
   const [ended, setEnded] = useState(false);
+  const [isSpeakingScene, setIsSpeakingScene] = useState(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const spokenSceneRef = useRef<number | null>(null);
-  const lastTickRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const masterGainRef = useRef<GainNode | null>(null);
 
+  // Monotonic speech token prevents stale onend/onerror callbacks from disrupting playback
+  const speechTokenRef = useRef(0);
+  const tailTimerRef = useRef<number | null>(null);
+  const watchdogTimerRef = useRef<number | null>(null);
+  const sceneStartWallRef = useRef<number>(0);
+  const sceneOffsetBeforeSpeechRef = useRef<number>(0);
+  const lastRafTsRef = useRef<number | null>(null);
+  const sceneElapsedRef = useRef<number>(0);
+  const playingRef = useRef<boolean>(false);
+  const voiceMutedRef = useRef<boolean>(false);
+  const speakingRef = useRef<boolean>(false);
+  const resumeSentenceRef = useRef<{ scene: number; sentence: number }>({ scene: 0, sentence: 0 });
+
+  sceneElapsedRef.current = sceneElapsed;
+  playingRef.current = playing;
+  voiceMutedRef.current = voiceMuted;
+  speakingRef.current = isSpeakingScene;
+
   const hasSpeech = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
-  const stopSpeech = useCallback(() => {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // Ignore cancellation errors
-      }
+  const sceneSentences = useMemo(
+    () => INTRO_SCENES.map((s) => splitNarrationSentences(s.narration)),
+    []
+  );
+
+  // Auto-calculated per-scene durations: prefers real measured duration from the active voice,
+  // falls back to script-based estimate adjusted by selected speed.
+  const sceneDurations = useMemo(
+    () =>
+      INTRO_SCENES.map(
+        (scene) => measuredDurations[scene.id] ?? estimateSceneDurationSec(scene.narration, speechRate)
+      ),
+    [measuredDurations, speechRate]
+  );
+
+  // Cumulative scene offsets [0, d0, d0+d1, ...] and dynamic total duration
+  const { sceneStarts, totalDuration } = useMemo(() => {
+    const starts: number[] = [];
+    let acc = 0;
+    for (const d of sceneDurations) {
+      starts.push(acc);
+      acc += d;
     }
-    spokenSceneRef.current = null;
+    return { sceneStarts: starts, totalDuration: acc };
+  }, [sceneDurations]);
+
+  const currentScene = INTRO_SCENES[sceneIndex] || INTRO_SCENES[0];
+  const currentEstimatedDuration = sceneDurations[sceneIndex] || 10;
+
+  // If live voice runs longer than the initial script estimate, expand total display dynamically
+  const liveSceneExtra =
+    playing && !voiceMuted && isSpeakingScene
+      ? Math.max(0, sceneElapsed - currentEstimatedDuration + 0.5)
+      : 0;
+  const effectiveTotalDuration = totalDuration + liveSceneExtra;
+  const globalElapsed = Math.min(
+    effectiveTotalDuration,
+    (sceneStarts[sceneIndex] || 0) + sceneElapsed
+  );
+
+  // Smooth Ken Burns & entrance progress that gracefully holds near 0.96 if speech runs longer
+  const rawProgress = sceneElapsed / Math.max(1, currentEstimatedDuration);
+  const sceneProgress = ended && sceneIndex === INTRO_SCENES.length - 1
+    ? 1
+    : Math.max(0, Math.min(isSpeakingScene ? 0.96 : 1, rawProgress));
+
+  const currentCaption =
+    sceneSentences[sceneIndex]?.[sentenceIndex] || currentScene.narration;
+
+  const clearTimers = useCallback(() => {
+    if (tailTimerRef.current !== null) {
+      window.clearTimeout(tailTimerRef.current);
+      tailTimerRef.current = null;
+    }
+    if (watchdogTimerRef.current !== null) {
+      window.clearTimeout(watchdogTimerRef.current);
+      watchdogTimerRef.current = null;
+    }
   }, []);
+
+  const stopSpeech = useCallback(
+    (forceCancel = true) => {
+      speechTokenRef.current += 1;
+      clearTimers();
+      setIsSpeakingScene(false);
+      speakingRef.current = false;
+      if (forceCancel && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+            window.speechSynthesis.cancel();
+          }
+        } catch {
+          // Ignore cancellation errors
+        }
+      }
+    },
+    [clearTimers]
+  );
 
   const stopMusic = useCallback(() => {
     if (masterGainRef.current && audioCtxRef.current) {
@@ -224,7 +368,8 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
     if (typeof window === 'undefined' || musicMuted) return;
     try {
       const Ctx =
-        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!Ctx) return;
       if (!audioCtxRef.current) {
         const ctx = new Ctx();
@@ -256,36 +401,144 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
       if (audioCtxRef.current.state === 'suspended') {
         audioCtxRef.current.resume().catch(() => {});
       }
-      masterGainRef.current?.gain.setTargetAtTime(0.032, audioCtxRef.current.currentTime, 0.5);
+      masterGainRef.current?.gain.setTargetAtTime(0.03, audioCtxRef.current.currentTime, 0.5);
     } catch {
       // Ignore if AudioContext is blocked
     }
   }, [musicMuted]);
 
-  const speakScene = useCallback(
-    (sceneIdx: number) => {
-      if (!hasSpeech || voiceMuted) return;
-      if (spokenSceneRef.current === sceneIdx) return;
-      const scene = SCENES[sceneIdx];
-      if (!scene) return;
-      try {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(scene.narration);
-        utter.lang = 'en-US';
-        utter.rate = 0.96;
+  const finishPresentation = useCallback(() => {
+    stopSpeech(false);
+    stopMusic();
+    setPlaying(false);
+    setEnded(true);
+    setSceneIndex(INTRO_SCENES.length - 1);
+    resumeSentenceRef.current = { scene: 0, sentence: 0 };
+  }, [stopSpeech, stopMusic]);
+
+  const advanceAfterScene = useCallback(
+    (finishedSceneIdx: number) => {
+      if (!playingRef.current) return;
+      if (finishedSceneIdx >= INTRO_SCENES.length - 1) {
+        setSceneElapsed(sceneDurations[finishedSceneIdx] || 1);
+        finishPresentation();
+        return;
+      }
+      const nextIdx = finishedSceneIdx + 1;
+      setSceneIndex(nextIdx);
+      setSentenceIndex(0);
+      setSceneElapsed(0);
+      resumeSentenceRef.current = { scene: nextIdx, sentence: 0 };
+    },
+    [finishPresentation, sceneDurations]
+  );
+
+  // Speaks a scene's sentences back-to-back with natural cadence and advances ONLY after audio finishes.
+  const speakSceneFromSentence = useCallback(
+    (targetSceneIdx: number, startSentenceIdx: number) => {
+      if (!hasSpeech || voiceMutedRef.current) return;
+      const sentences = sceneSentences[targetSceneIdx];
+      if (!sentences || sentences.length === 0) return;
+
+      const token = ++speechTokenRef.current;
+      clearTimers();
+
+      const startNow = performance.now();
+      sceneStartWallRef.current = startNow;
+      sceneOffsetBeforeSpeechRef.current = startSentenceIdx === 0 ? 0 : sceneElapsedRef.current;
+
+      const chosenVoice =
+        voices.find((v) => v.voiceURI === selectedVoiceUri) || pickPreferredEnglishVoice(voices);
+
+      const speakChunk = (chunkIdx: number) => {
+        if (token !== speechTokenRef.current || !playingRef.current || voiceMutedRef.current) {
+          return;
+        }
+        if (chunkIdx >= sentences.length) {
+          // Record exact measured duration for this voice when started from the beginning
+          if (startSentenceIdx === 0) {
+            const actualSec =
+              (performance.now() - sceneStartWallRef.current) / 1000 + SCENE_TAIL_PAUSE_SEC;
+            if (actualSec >= 3 && actualSec <= 45) {
+              setMeasuredDurations((prev) => ({
+                ...prev,
+                [targetSceneIdx]: Number(actualSec.toFixed(2)),
+              }));
+            }
+          }
+          setIsSpeakingScene(false);
+          speakingRef.current = false;
+          // Graceful breath pause before advancing to the next slide
+          tailTimerRef.current = window.setTimeout(() => {
+            if (token !== speechTokenRef.current || !playingRef.current) return;
+            advanceAfterScene(targetSceneIdx);
+          }, SCENE_TAIL_PAUSE_SEC * 1000);
+          return;
+        }
+
+        setSentenceIndex(chunkIdx);
+        resumeSentenceRef.current = { scene: targetSceneIdx, sentence: chunkIdx };
+        setIsSpeakingScene(true);
+        speakingRef.current = true;
+
+        const text = sentences[chunkIdx];
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = chosenVoice?.lang || 'en-US';
+        utter.rate = speechRate;
         utter.pitch = 1.0;
         utter.volume = 1;
-        const chosen =
-          voices.find((v) => v.voiceURI === selectedVoiceUri) ||
-          pickPreferredEnglishVoice(voices);
-        if (chosen) utter.voice = chosen;
-        spokenSceneRef.current = sceneIdx;
-        window.speechSynthesis.speak(utter);
+        if (chosenVoice) utter.voice = chosenVoice;
+
+        let settled = false;
+        const proceed = () => {
+          if (settled || token !== speechTokenRef.current) return;
+          settled = true;
+          if (watchdogTimerRef.current !== null) {
+            window.clearTimeout(watchdogTimerRef.current);
+            watchdogTimerRef.current = null;
+          }
+          if (!playingRef.current || voiceMutedRef.current) return;
+          tailTimerRef.current = window.setTimeout(() => speakChunk(chunkIdx + 1), 120);
+        };
+
+        utter.onend = proceed;
+        utter.onerror = (ev) => {
+          // Ignore intentional cancellations; recover gracefully on real engine errors
+          if (ev.error === 'canceled' || ev.error === 'interrupted') return;
+          proceed();
+        };
+
+        // Generous safety timer ONLY in case a browser silently drops `onend`
+        const estChunk = estimateSentenceDurationSec(text, speechRate);
+        watchdogTimerRef.current = window.setTimeout(() => {
+          proceed();
+        }, Math.max(7000, (estChunk * 2.1 + 4) * 1000));
+
+        try {
+          window.speechSynthesis.speak(utter);
+        } catch {
+          proceed();
+        }
+      };
+
+      // Only cancel when previous speech is still active, with a tiny gap to avoid choppy restart
+      let needsGap = false;
+      try {
+        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+          window.speechSynthesis.cancel();
+          needsGap = true;
+        }
       } catch {
-        // Fallback silently with captions if speech synthesis is unavailable
+        // Ignore
+      }
+
+      if (needsGap) {
+        tailTimerRef.current = window.setTimeout(() => speakChunk(startSentenceIdx), 60);
+      } else {
+        speakChunk(startSentenceIdx);
       }
     },
-    [hasSpeech, voiceMuted, voices, selectedVoiceUri]
+    [hasSpeech, sceneSentences, voices, selectedVoiceUri, speechRate, clearTimers, advanceAfterScene]
   );
 
   // Load available English voices
@@ -308,51 +561,68 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
     };
   }, [hasSpeech]);
 
-  const currentSceneIndex = useMemo(() => {
-    const idx = SCENES.findIndex((s) => elapsed >= s.startSec && elapsed < s.endSec);
-    return idx >= 0 ? idx : SCENES.length - 1;
-  }, [elapsed]);
-
-  const currentScene = SCENES[currentSceneIndex];
-  const sceneProgress = Math.max(
-    0,
-    Math.min(1, (elapsed - currentScene.startSec) / (currentScene.endSec - currentScene.startSec))
-  );
-
-  // Main 60s playback clock
+  // Smooth animation clock (advances visuals continuously; NEVER cuts off active voiceover!)
   useEffect(() => {
     if (!open || !playing) {
-      lastTickRef.current = null;
+      lastRafTsRef.current = null;
       return;
     }
     let rafId = 0;
     const tick = (ts: number) => {
-      if (lastTickRef.current === null) lastTickRef.current = ts;
-      const dt = (ts - lastTickRef.current) / 1000;
-      lastTickRef.current = ts;
-      setElapsed((prev) => {
+      if (lastRafTsRef.current === null) lastRafTsRef.current = ts;
+      const dt = Math.min(0.25, (ts - lastRafTsRef.current) / 1000);
+      lastRafTsRef.current = ts;
+
+      setSceneElapsed((prev) => {
         const next = prev + dt;
-        if (next >= TOTAL_SECONDS) {
-          setPlaying(false);
-          setEnded(true);
-          stopMusic();
-          return TOTAL_SECONDS;
+        const useVoiceDriven = hasSpeech && !voiceMutedRef.current;
+
+        if (!useVoiceDriven) {
+          // Silent / caption-only fallback advances cleanly using script-based duration
+          const sentences = sceneSentences[sceneIndex] || [currentScene.narration];
+          const spokenWindow = Math.max(1, currentEstimatedDuration - SCENE_TAIL_PAUSE_SEC);
+          const ratio = Math.min(0.999, next / spokenWindow);
+          const targetSentence = Math.min(
+            sentences.length - 1,
+            Math.floor(ratio * sentences.length)
+          );
+          setSentenceIndex((cur) => (cur === targetSentence ? cur : targetSentence));
+
+          if (next >= currentEstimatedDuration) {
+            queueMicrotask(() => advanceAfterScene(sceneIndex));
+            return currentEstimatedDuration;
+          }
         }
         return next;
       });
+
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [open, playing, stopMusic]);
+  }, [
+    open,
+    playing,
+    hasSpeech,
+    sceneIndex,
+    currentEstimatedDuration,
+    currentScene.narration,
+    sceneSentences,
+    advanceAfterScene,
+  ]);
 
-  // Trigger voiceover on scene transitions
+  // Start speaking whenever playback enters a new scene (or starts/resumes with voice ON)
   useEffect(() => {
-    if (!open || !playing) return;
-    if (!voiceMuted) {
-      speakScene(currentSceneIndex);
-    }
-  }, [open, playing, currentSceneIndex, voiceMuted, speakScene]);
+    if (!open || !playing || voiceMuted || !hasSpeech) return;
+    const startSentence =
+      resumeSentenceRef.current.scene === sceneIndex ? resumeSentenceRef.current.sentence : 0;
+    speakSceneFromSentence(sceneIndex, startSentence);
+    return () => {
+      // Do not double-cancel on non-scene re-renders; handled explicitly by controls
+    };
+    // Intentionally keyed to scene transitions & play state so voice changes never interrupt mid-sentence unnecessarily
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, playing, sceneIndex, voiceMuted, hasSpeech, selectedVoiceUri, speechRate]);
 
   // Handle music mute toggle during playback
   useEffect(() => {
@@ -367,14 +637,14 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
   useEffect(() => {
     if (!open) {
       setPlaying(false);
-      stopSpeech();
+      stopSpeech(true);
       stopMusic();
     }
   }, [open, stopSpeech, stopMusic]);
 
   useEffect(() => {
     return () => {
-      stopSpeech();
+      stopSpeech(true);
       if (audioCtxRef.current) {
         audioCtxRef.current.close().catch(() => {});
         audioCtxRef.current = null;
@@ -382,7 +652,6 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
     };
   }, [stopSpeech]);
 
-  // Keyboard shortcuts (Escape / Space)
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -403,48 +672,103 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
   const handleTogglePlay = () => {
     if (playing) {
       setPlaying(false);
-      stopSpeech();
+      stopSpeech(true);
       stopMusic();
     } else {
-      if (elapsed >= TOTAL_SECONDS) {
-        setElapsed(0);
+      if (ended || globalElapsed >= effectiveTotalDuration - 0.1) {
+        setSceneIndex(0);
+        setSentenceIndex(0);
+        setSceneElapsed(0);
         setEnded(false);
+        resumeSentenceRef.current = { scene: 0, sentence: 0 };
+      } else {
+        resumeSentenceRef.current = { scene: sceneIndex, sentence: sentenceIndex };
       }
-      spokenSceneRef.current = null;
       setPlaying(true);
       if (!musicMuted) startMusicPad();
     }
   };
 
   const handleRestart = () => {
-    stopSpeech();
-    setElapsed(0);
+    stopSpeech(true);
+    setSceneIndex(0);
+    setSentenceIndex(0);
+    setSceneElapsed(0);
     setEnded(false);
+    resumeSentenceRef.current = { scene: 0, sentence: 0 };
     setPlaying(true);
     if (!musicMuted) startMusicPad();
   };
 
-  const handleJumpTo = (targetSec: number) => {
-    const clamped = Math.max(0, Math.min(TOTAL_SECONDS - 0.1, targetSec));
-    stopSpeech();
-    setElapsed(clamped);
+  const handleJumpToScene = (idx: number) => {
+    const clampedIdx = Math.max(0, Math.min(INTRO_SCENES.length - 1, idx));
+    stopSpeech(true);
+    setSceneIndex(clampedIdx);
+    setSentenceIndex(0);
+    setSceneElapsed(0);
     setEnded(false);
-    if (playing) {
-      const idx = SCENES.findIndex((s) => clamped >= s.startSec && clamped < s.endSec);
-      if (idx >= 0 && !voiceMuted) {
-        setTimeout(() => speakScene(idx), 40);
+    resumeSentenceRef.current = { scene: clampedIdx, sentence: 0 };
+    if (playing && !voiceMuted && hasSpeech) {
+      // Scene effect automatically speaks cleanly
+    }
+  };
+
+  const handleSeekGlobal = (targetGlobalSec: number) => {
+    const clamped = Math.max(0, Math.min(effectiveTotalDuration - 0.1, targetGlobalSec));
+    let targetIdx = INTRO_SCENES.length - 1;
+    let offsetInScene = 0;
+    for (let i = 0; i < INTRO_SCENES.length; i++) {
+      const start = sceneStarts[i];
+      const dur = sceneDurations[i];
+      if (clamped >= start && clamped < start + dur) {
+        targetIdx = i;
+        offsetInScene = clamped - start;
+        break;
       }
     }
+    const sentences = sceneSentences[targetIdx] || [];
+    const targetSentence =
+      sentences.length > 0
+        ? Math.min(
+            sentences.length - 1,
+            Math.floor((offsetInScene / Math.max(1, sceneDurations[targetIdx])) * sentences.length)
+          )
+        : 0;
+
+    stopSpeech(true);
+    setSceneIndex(targetIdx);
+    setSentenceIndex(targetSentence);
+    setSceneElapsed(offsetInScene);
+    setEnded(false);
+    resumeSentenceRef.current = { scene: targetIdx, sentence: targetSentence };
   };
 
   const handleToggleVoice = () => {
     const next = !voiceMuted;
     setVoiceMuted(next);
     if (next) {
-      stopSpeech();
+      stopSpeech(true);
     } else if (playing) {
-      spokenSceneRef.current = null;
-      speakScene(currentSceneIndex);
+      resumeSentenceRef.current = { scene: sceneIndex, sentence: sentenceIndex };
+    }
+  };
+
+  const handleRateChange = (nextRate: number) => {
+    setSpeechRate(nextRate);
+    // Reset measured durations since changing rate changes every scene's real spoken length
+    setMeasuredDurations({});
+    if (playing) {
+      stopSpeech(true);
+      resumeSentenceRef.current = { scene: sceneIndex, sentence: sentenceIndex };
+    }
+  };
+
+  const handleVoiceChange = (nextUri: string) => {
+    setSelectedVoiceUri(nextUri);
+    setMeasuredDurations({});
+    if (playing) {
+      stopSpeech(true);
+      resumeSentenceRef.current = { scene: sceneIndex, sentence: sentenceIndex };
     }
   };
 
@@ -472,14 +796,15 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
   };
 
   const sceneIcon =
-    currentSceneIndex === 2 ? (
+    sceneIndex === 2 ? (
       <Code2 className="w-5 h-5" />
-    ) : currentSceneIndex === 3 ? (
+    ) : sceneIndex === 3 ? (
       <ShieldCheck className="w-5 h-5" />
-    ) : currentSceneIndex === 4 ? (
+    ) : sceneIndex === 4 ? (
       <Megaphone className="w-5 h-5" />
     ) : null;
 
+  const hasStarted = playing || globalElapsed > 0 || ended;
   const containerClass = standalone
     ? 'min-h-screen bg-[#08080A] flex flex-col items-center justify-center p-4 sm:p-6'
     : 'fixed inset-0 z-50 bg-[#08080A]/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6';
@@ -489,7 +814,7 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
       className={containerClass}
       role={standalone ? undefined : 'dialog'}
       aria-modal={standalone ? undefined : true}
-      aria-label="OfferDesk 60-Second Intro Video"
+      aria-label="OfferDesk App Intro Video"
       onClick={!standalone ? onClose : undefined}
     >
       <div
@@ -505,7 +830,7 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
             </span>
             <span className="text-white/30">|</span>
             <span className="text-[12.5px] text-[#CBD5E1] truncate">
-              60-Second App Intro · English Voiceover
+              App Intro · Auto-Synced to English Voiceover (~{formatTime(effectiveTotalDuration)})
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -528,7 +853,7 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
             <button
               type="button"
               onClick={() => {
-                stopSpeech();
+                stopSpeech(true);
                 stopMusic();
                 onClose();
               }}
@@ -544,8 +869,8 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
         {/* 16:9 Animated Theatre Stage */}
         <div className="relative w-full aspect-video bg-[#08080A] overflow-hidden select-none">
           {/* Background crossfade with smooth Ken Burns zoom */}
-          {SCENES.map((scene) => {
-            const active = scene.id === currentSceneIndex;
+          {INTRO_SCENES.map((scene) => {
+            const active = scene.id === sceneIndex;
             const scale = 1.0 + (active ? sceneProgress * 0.08 : 0);
             return (
               <div
@@ -584,7 +909,7 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
               className="h-7 sm:h-9 w-auto rounded-sm border border-[#CAA040]/50 shadow-md"
             />
             <span className="font-mono text-[11px] sm:text-[12px] text-[#E5C16A] tracking-wider uppercase">
-              0{currentSceneIndex + 1} / 0{SCENES.length} · {currentScene.label}
+              0{sceneIndex + 1} / 0{INTRO_SCENES.length} · {currentScene.label}
             </span>
           </div>
 
@@ -593,8 +918,8 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
             key={currentScene.id}
             className="relative z-10 h-full px-6 sm:px-12 pt-14 pb-20 flex flex-col justify-center items-start gap-3 sm:gap-4"
             style={{
-              opacity: playing || elapsed > 0 ? 1 : 0.96,
-              transform: `translateY(${playing ? Math.max(0, 12 - sceneProgress * 60) : 0}px)`,
+              opacity: hasStarted ? 1 : 0.96,
+              transform: `translateY(${playing ? Math.max(0, 10 - sceneProgress * 50) : 0}px)`,
               transition: 'transform 450ms cubic-bezier(0.16, 1, 0.3, 1), opacity 400ms ease',
             }}
           >
@@ -620,8 +945,8 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
             {currentScene.items && (
               <div className="flex flex-wrap gap-2 sm:gap-2.5 pt-1 max-w-3xl">
                 {currentScene.items.map((item, idx) => {
-                  const threshold = idx * 0.14;
-                  const visible = !playing || sceneProgress >= threshold || elapsed === 0;
+                  const threshold = idx * 0.1;
+                  const visible = !playing || sceneProgress >= threshold || sceneElapsed === 0;
                   return (
                     <div
                       key={item}
@@ -639,28 +964,28 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
             )}
           </div>
 
-          {/* Captions overlay */}
-          {showCaptions && (playing || elapsed > 0) && !ended && (
+          {/* Sentence-synced captions overlay */}
+          {showCaptions && hasStarted && !ended && (
             <div className="absolute inset-x-4 sm:inset-x-10 bottom-4 z-20 flex justify-center pointer-events-none">
-              <div className="max-w-3xl px-4 py-2 rounded-md bg-[#08080A]/80 border border-white/15 text-center text-[11.5px] sm:text-[13.5px] text-white leading-snug">
-                {currentScene.narration}
+              <div className="max-w-3xl px-4 py-2 rounded-md bg-[#08080A]/82 border border-white/15 text-center text-[12px] sm:text-[14px] text-white leading-snug shadow-lg">
+                {currentCaption}
               </div>
             </div>
           )}
 
           {/* Initial Play overlay */}
-          {!playing && elapsed === 0 && (
+          {!hasStarted && (
             <button
               type="button"
               onClick={handleTogglePlay}
               className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-[#08080A]/45 hover:bg-[#08080A]/35 transition-colors cursor-pointer group"
-              aria-label="Play 60-second intro video with English voiceover"
+              aria-label="Play intro video with English voiceover"
             >
               <span className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-[#E5C16A] text-[#08080A] flex items-center justify-center shadow-2xl group-hover:scale-105 transition-transform">
                 <Play className="w-7 h-7 sm:w-8 sm:h-8 ml-1 fill-current" />
               </span>
               <span className="px-4 py-1.5 rounded-md bg-[#08080A]/85 border border-white/20 text-[12.5px] sm:text-[13.5px] font-semibold text-white">
-                Play 60-Second Intro (English Voiceover)
+                Play Intro (English Voiceover · ~{formatTime(totalDuration)})
               </span>
             </button>
           )}
@@ -689,7 +1014,7 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    stopSpeech();
+                    stopSpeech(true);
                     stopMusic();
                     onClose();
                   }}
@@ -704,40 +1029,44 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
 
         {/* Chapter Scrubber & Controls */}
         <div className="bg-[#0F1219] border-t border-white/10 px-4 py-3 space-y-3 text-white">
-          {/* Interactive Progress Track with 6 scene ticks */}
+          {/* Interactive Progress Track with proportional voice-length scene ticks */}
           <div className="space-y-1.5">
             <div className="relative h-2 bg-white/15 rounded-full overflow-hidden">
               <div
                 className="h-full bg-[#E5C16A] transition-all duration-100"
-                style={{ width: `${(elapsed / TOTAL_SECONDS) * 100}%` }}
+                style={{
+                  width: `${Math.min(100, (globalElapsed / Math.max(1, effectiveTotalDuration)) * 100)}%`,
+                }}
               />
-              {SCENES.slice(1).map((s) => (
+              {INTRO_SCENES.slice(1).map((s) => (
                 <div
                   key={s.id}
                   className="absolute top-0 bottom-0 w-px bg-[#08080A]/80"
-                  style={{ left: `${(s.startSec / TOTAL_SECONDS) * 100}%` }}
+                  style={{
+                    left: `${((sceneStarts[s.id] || 0) / Math.max(1, effectiveTotalDuration)) * 100}%`,
+                  }}
                 />
               ))}
               <input
                 type="range"
                 min={0}
-                max={TOTAL_SECONDS}
+                max={effectiveTotalDuration}
                 step={0.5}
-                value={elapsed}
-                onChange={(e) => handleJumpTo(Number(e.target.value))}
+                value={globalElapsed}
+                onChange={(e) => handleSeekGlobal(Number(e.target.value))}
                 aria-label="Seek video timeline"
                 className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
               />
             </div>
 
             <div className="grid grid-cols-6 gap-1">
-              {SCENES.map((s) => {
-                const isCurrent = s.id === currentSceneIndex;
+              {INTRO_SCENES.map((s) => {
+                const isCurrent = s.id === sceneIndex;
                 return (
                   <button
                     key={s.id}
                     type="button"
-                    onClick={() => handleJumpTo(s.startSec)}
+                    onClick={() => handleJumpToScene(s.id)}
                     className={`text-[10.5px] sm:text-[11px] py-1 rounded truncate transition-colors cursor-pointer ${
                       isCurrent
                         ? 'text-[#E5C16A] font-semibold bg-white/10'
@@ -759,8 +1088,12 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
                 onClick={handleTogglePlay}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12.5px] font-semibold text-[#08080A] bg-[#E5C16A] rounded hover:bg-[#F3D285] cursor-pointer"
               >
-                {playing ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-                {playing ? 'Pause' : elapsed > 0 && !ended ? 'Resume' : 'Play'}
+                {playing ? (
+                  <Pause className="w-3.5 h-3.5 fill-current" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                )}
+                {playing ? 'Pause' : hasStarted && !ended ? 'Resume' : 'Play'}
               </button>
               <button
                 type="button"
@@ -772,7 +1105,7 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
                 <RotateCcw className="w-4 h-4" />
               </button>
               <span className="font-mono text-[12px] text-[#CBD5E1] tabular-nums ml-1">
-                {formatTime(elapsed)} / {formatTime(TOTAL_SECONDS)}
+                {formatTime(globalElapsed)} / {formatTime(effectiveTotalDuration)}
               </span>
             </div>
 
@@ -816,17 +1149,25 @@ export const IntroVideoModal: React.FC<IntroVideoModalProps> = ({
                 <Subtitles className="w-3.5 h-3.5" />
                 CC
               </button>
+              <select
+                value={speechRate}
+                onChange={(e) => handleRateChange(Number(e.target.value))}
+                aria-label="Narration speed"
+                title="Narration speed (auto-adjusts video length)"
+                className="h-[30px] px-2 text-[11.5px] font-mono bg-[#181C26] text-[#E2E8F0] border border-white/15 rounded focus:outline-none cursor-pointer"
+              >
+                {SPEECH_RATES.map((r) => (
+                  <option key={r} value={r}>
+                    {r.toFixed(r === 1.15 ? 2 : 1)}x
+                  </option>
+                ))}
+              </select>
               {voices.length > 1 && (
                 <select
                   value={selectedVoiceUri}
-                  onChange={(e) => {
-                    setSelectedVoiceUri(e.target.value);
-                    if (playing && !voiceMuted) {
-                      spokenSceneRef.current = null;
-                    }
-                  }}
+                  onChange={(e) => handleVoiceChange(e.target.value)}
                   aria-label="Select English voice"
-                  className="hidden sm:block h-[30px] max-w-[155px] px-2 text-[11.5px] bg-[#181C26] text-[#E2E8F0] border border-white/15 rounded focus:outline-none"
+                  className="hidden sm:block h-[30px] max-w-[155px] px-2 text-[11.5px] bg-[#181C26] text-[#E2E8F0] border border-white/15 rounded focus:outline-none cursor-pointer"
                 >
                   {voices.map((v) => (
                     <option key={v.voiceURI} value={v.voiceURI}>

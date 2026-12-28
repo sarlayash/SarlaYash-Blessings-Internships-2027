@@ -280,7 +280,7 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
             className="inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#7F1D1D] bg-[#FEF2F2] border border-[#FECACA] rounded-md hover:bg-[#FEE2E2] cursor-pointer whitespace-nowrap"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
-            <span className="hidden sm:inline">60s Intro</span>
+            <span className="hidden sm:inline">Intro Video</span>
           </button>
           <div className="hidden md:block">
             <PWAInstallButton variant="header" />

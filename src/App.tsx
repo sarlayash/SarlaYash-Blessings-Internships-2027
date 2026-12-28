@@ -2221,7 +2221,7 @@ export default function App() {
               className="w-full flex items-center justify-center gap-2 py-2 text-[12.5px] font-semibold text-[#0F172A] bg-[#FEF3C7]/70 border border-[#F59E0B]/40 rounded-md hover:bg-[#FEF3C7] transition-colors cursor-pointer"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
-              Watch 60s Intro
+              Watch Intro
             </button>
             <PWAInstallButton variant="sidebar" />
             <div className="flex items-center gap-2.5">
@@ -2321,7 +2321,7 @@ export default function App() {
                   className="w-full flex items-center justify-center gap-2 py-2 text-[13px] font-semibold text-[#0F172A] bg-[#FEF3C7]/70 border border-[#F59E0B]/40 rounded-md hover:bg-[#FEF3C7] transition-colors cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
-                  Watch 60s Intro
+                  Watch Intro
                 </button>
                 <PWAInstallButton variant="sidebar" />
                 <div className="text-[12px] font-medium text-[#0F172A] truncate">

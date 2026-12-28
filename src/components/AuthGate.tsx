@@ -65,7 +65,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#7F1D1D] bg-[#FEF2F2] border border-[#FECACA] rounded-md hover:bg-[#FEE2E2] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
-            60s Intro
+            Intro Video
           </button>
           <a
             href="#faqs"
@@ -180,7 +180,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 className="inline-flex items-center gap-2 px-4 py-2.5 text-[13.5px] font-semibold text-[#0F172A] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F1F5F9] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Play className="w-4 h-4 text-[#7F1D1D] fill-current" />
-                Watch 60s Intro
+                Watch Intro
               </button>
               <PWAInstallButton variant="banner" />
             </div>

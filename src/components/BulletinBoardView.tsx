@@ -278,7 +278,7 @@ export const BulletinBoardView: React.FC<BulletinBoardViewProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-[#0F172A] bg-[#F1F5F9] border border-[#CBD5E1] rounded-md hover:bg-[#E2E8F0] cursor-pointer whitespace-nowrap"
             >
               <Play className="w-3.5 h-3.5" />
-              Watch 60s Intro
+              Watch Intro
             </button>
           </div>
 
