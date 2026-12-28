@@ -9,7 +9,9 @@ import {
   FileText,
   History,
   LogOut,
+  Megaphone,
   Menu,
+  Play,
   Send,
   ShieldBan,
   Users,
@@ -18,11 +20,13 @@ import {
 import { ActivityView } from './components/ActivityView';
 import { AuthGate } from './components/AuthGate';
 import { BulkAddModal } from './components/BulkAddModal';
+import { BulletinBoardView } from './components/BulletinBoardView';
 import { BuilderView } from './components/BuilderView';
 import { ConfirmModal } from './components/ConfirmModal';
 import { DispatchView } from './components/DispatchView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { InternDetailDrawer } from './components/InternDetailDrawer';
+import { IntroVideoModal } from './components/IntroVideoModal';
 import { InternsView } from './components/InternsView';
 import { LearnerPortalView } from './components/LearnerPortalView';
 import { NotificationsView } from './components/NotificationsView';
@@ -51,18 +55,25 @@ import {
   appendLocalNotification,
   loadLocalActivity,
   loadLocalBlockedUsers,
+  loadLocalBulletins,
   loadLocalInterns,
   loadLocalNotificationsForEmail,
   loadLocalSharedOffers,
   loadLocalTemplate,
+  loadReadBulletinIds,
+  markAllBulletinsReadLocal,
   markAllLocalNotificationsRead,
+  markBulletinReadLocal,
   markLocalNotificationRead,
   removeLocalBlockedUser,
+  removeLocalBulletin,
   removeLocalSharedOffer,
   saveLocalActivity,
+  saveLocalBulletins,
   saveLocalInterns,
   saveLocalTemplate,
   upsertLocalBlockedUser,
+  upsertLocalBulletin,
   upsertLocalSharedOffer,
 } from './lib/localCache';
 import {
@@ -74,6 +85,7 @@ import {
   addInternsBatch,
   blockUserEmail,
   createNotification,
+  deleteBulletin,
   deleteInternsBatch,
   deleteSharedOffer,
   loadOrCreateTemplate,
@@ -81,13 +93,16 @@ import {
   markAllNotificationsReadCloud,
   markInternsSent,
   markNotificationRead,
+  publishBulletin,
   publishSharedOffer,
   recordPdfDownload,
   saveTemplate,
   setOfferRevokedState,
+  subscribeActiveBulletinsForLearner,
   subscribeActivity,
   subscribeAllSharedOffersForAdmin,
   subscribeBlockedUsers,
+  subscribeBulletinsForAdmin,
   subscribeInterns,
   subscribeIsEmailBlocked,
   subscribeNotificationsForEmail,
@@ -95,6 +110,7 @@ import {
   syncLocalInternsToCloud,
   syncSharedOffersBatch,
   unblockUserEmail,
+  updateBulletin,
   updateIntern,
   updateSharedOfferByLearner,
 } from './lib/storage';
@@ -104,6 +120,7 @@ import {
   AppNotification,
   AppView,
   BlockedUserRecord,
+  BulletinRecord,
   InternRecord,
   InternStatus,
   NotificationType,
@@ -150,6 +167,11 @@ export default function App() {
     }
     return { active: false, token: '' };
   });
+  const [introRoute, setIntroRoute] = useState<boolean>(() => {
+    const h = typeof window !== 'undefined' ? window.location.hash : '';
+    return h === '#intro';
+  });
+  const [introVideoOpen, setIntroVideoOpen] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [isSigningIn, setIsSigningIn] = useState(false);
@@ -178,12 +200,15 @@ export default function App() {
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  // Shared offers, blocking & notifications state (for both Admin & Learner)
+  // Shared offers, blocking, bulletins & notifications state (for both Admin & Learner)
   const [sharedOffersMap, setSharedOffersMap] = useState<Record<string, SharedOfferRecord>>({});
   const [adminNotifications, setAdminNotifications] = useState<AppNotification[]>([]);
   const [blockedUsers, setBlockedUsers] = useState<BlockedUserRecord[]>([]);
+  const [bulletins, setBulletins] = useState<BulletinRecord[]>([]);
   const [learnerOffer, setLearnerOffer] = useState<SharedOfferRecord | null>(null);
   const [learnerNotifications, setLearnerNotifications] = useState<AppNotification[]>([]);
+  const [learnerBulletins, setLearnerBulletins] = useState<BulletinRecord[]>([]);
+  const [readBulletinIds, setReadBulletinIds] = useState<Set<string>>(() => new Set());
   const [learnerBlocked, setLearnerBlocked] = useState<BlockedUserRecord | null>(null);
   const [learnerLoading, setLearnerLoading] = useState(false);
   const sessionLoggedRef = useRef<Set<string>>(new Set());
@@ -234,6 +259,7 @@ export default function App() {
   useEffect(() => {
     const syncHash = () => {
       const h = window.location.hash || '';
+      setIntroRoute(h === '#intro');
       if (h === '#verify' || h.startsWith('#verify=')) {
         setVerifyRoute({
           active: true,
@@ -316,8 +342,11 @@ export default function App() {
         setActivity([]);
         setAdminNotifications([]);
         setBlockedUsers([]);
+        setBulletins([]);
         setLearnerOffer(null);
         setLearnerNotifications([]);
+        setLearnerBulletins([]);
+        setReadBulletinIds(new Set());
         setLearnerBlocked(null);
         setSharedOffersMap({});
         setActiveInternId(null);
@@ -339,8 +368,11 @@ export default function App() {
         setActivity([]);
         setAdminNotifications([]);
         setBlockedUsers([]);
+        setBulletins([]);
         setLearnerOffer(null);
         setLearnerNotifications([]);
+        setLearnerBulletins([]);
+        setReadBulletinIds(new Set());
         setLearnerBlocked(null);
         setSharedOffersMap({});
         setActiveInternId(null);
@@ -372,6 +404,7 @@ export default function App() {
     setBlockedUsers(
       Object.values(loadLocalBlockedUsers()).sort((a, b) => (b.blockedAt || 0) - (a.blockedAt || 0))
     );
+    setBulletins(loadLocalBulletins());
 
     loadOrCreateTemplate(user.uid, user.displayName, user.email)
       .then((loaded) => {
@@ -487,6 +520,26 @@ export default function App() {
       }
     );
 
+    const unsubBulletins = subscribeBulletinsForAdmin(
+      (cloudBulletins) => {
+        if (!active) return;
+        const cloudIds = new Set(cloudBulletins.map((b) => b.id));
+        const localOnly = loadLocalBulletins().filter(
+          (b) => b.id.startsWith('local_') && !cloudIds.has(b.id)
+        );
+        const merged = [...cloudBulletins, ...localOnly].sort((a, b) => {
+          if (Boolean(b.pinned) !== Boolean(a.pinned)) return b.pinned ? 1 : -1;
+          return (b.createdAt || 0) - (a.createdAt || 0);
+        });
+        setBulletins(merged);
+        saveLocalBulletins(merged);
+      },
+      () => {
+        if (!active) return;
+        setBulletins(loadLocalBulletins());
+      }
+    );
+
     return () => {
       active = false;
       unsubInterns();
@@ -494,6 +547,7 @@ export default function App() {
       unsubSharedOffers();
       unsubNotifs();
       unsubBlocked();
+      unsubBulletins();
     };
   }, [authReady, user?.uid, role, retryNonce]);
 
@@ -512,17 +566,22 @@ export default function App() {
     let latestOffer: SharedOfferRecord | null = null;
     let sessionEventLogged = false;
 
+    setReadBulletinIds(loadReadBulletinIds(emailLower));
+
     if (currentBlocked) {
       setLearnerBlocked(currentBlocked);
       setLearnerOffer(null);
       setLearnerNotifications([]);
+      setLearnerBulletins([]);
       setLearnerLoading(false);
     } else {
       const initialLocalOffer = loadLocalSharedOffers()[emailLower] || null;
       if (initialLocalOffer && !initialLocalOffer.revoked) {
         setLearnerOffer(initialLocalOffer);
+        setLearnerBulletins(loadLocalBulletins().filter((b) => b.active));
       } else {
         setLearnerOffer(null);
+        setLearnerBulletins(initialLocalOffer?.revoked ? [] : loadLocalBulletins().filter((b) => b.active));
       }
       setLearnerNotifications(loadLocalNotificationsForEmail(emailLower));
     }
@@ -533,6 +592,7 @@ export default function App() {
       if (currentBlocked || latestOffer?.revoked) {
         setLearnerOffer(null);
         setLearnerNotifications([]);
+        setLearnerBulletins([]);
         return;
       }
       sessionEventLogged = true;
@@ -593,6 +653,7 @@ export default function App() {
         if (currentBlocked) {
           setLearnerOffer(null);
           setLearnerNotifications([]);
+          setLearnerBulletins([]);
           setLearnerLoading(false);
         }
         maybeRecordSessionEvent();
@@ -605,6 +666,7 @@ export default function App() {
         if (currentBlocked) {
           setLearnerOffer(null);
           setLearnerNotifications([]);
+          setLearnerBulletins([]);
           setLearnerLoading(false);
         }
         maybeRecordSessionEvent();
@@ -628,6 +690,7 @@ export default function App() {
         if (effective?.revoked) {
           setLearnerOffer(effective);
           setLearnerNotifications([]);
+          setLearnerBulletins([]);
           if (cloudOffer) upsertLocalSharedOffer(cloudOffer);
         } else {
           setLearnerOffer(effective);
@@ -648,7 +711,10 @@ export default function App() {
         const fallbackLocal = loadLocalSharedOffers()[emailLower] || null;
         latestOffer = fallbackLocal;
         setLearnerOffer(fallbackLocal);
-        if (fallbackLocal?.revoked) setLearnerNotifications([]);
+        if (fallbackLocal?.revoked) {
+          setLearnerNotifications([]);
+          setLearnerBulletins([]);
+        }
         setLearnerLoading(false);
         maybeRecordSessionEvent();
       }
@@ -681,11 +747,39 @@ export default function App() {
       }
     );
 
+    const unsubBulletins = subscribeActiveBulletinsForLearner(
+      (cloudBulletins) => {
+        if (!active) return;
+        if (currentBlocked || latestOffer?.revoked) {
+          setLearnerBulletins([]);
+          return;
+        }
+        const cloudIds = new Set(cloudBulletins.map((b) => b.id));
+        const localOnly = loadLocalBulletins().filter(
+          (b) => b.active && b.id.startsWith('local_') && !cloudIds.has(b.id)
+        );
+        const merged = [...cloudBulletins, ...localOnly].sort((a, b) => {
+          if (Boolean(b.pinned) !== Boolean(a.pinned)) return b.pinned ? 1 : -1;
+          return (b.createdAt || 0) - (a.createdAt || 0);
+        });
+        setLearnerBulletins(merged);
+      },
+      () => {
+        if (!active) return;
+        if (currentBlocked || latestOffer?.revoked) {
+          setLearnerBulletins([]);
+          return;
+        }
+        setLearnerBulletins(loadLocalBulletins().filter((b) => b.active));
+      }
+    );
+
     return () => {
       active = false;
       unsubBlockedSelf();
       unsubOffer();
       unsubNotifs();
+      unsubBulletins();
     };
   }, [authReady, user?.uid, user?.email, role]);
 
@@ -1462,6 +1556,140 @@ export default function App() {
     }
   };
 
+  // --- Admin Bulletin Board Handlers ---
+  const sortBulletinsList = (items: BulletinRecord[]) =>
+    [...items].sort((a, b) => {
+      if (Boolean(b.pinned) !== Boolean(a.pinned)) return b.pinned ? 1 : -1;
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+
+  const handlePublishBulletin = async (
+    draft: Omit<BulletinRecord, 'id' | 'createdAt' | 'updatedAt'>
+  ) => {
+    if (!user) return;
+    const now = Date.now();
+    const recordSummary = draft.active
+      ? `Published ${draft.format} announcement: ${draft.title}`
+      : `Saved draft ${draft.format} announcement: ${draft.title}`;
+
+    try {
+      const saved = await publishBulletin(draft);
+      upsertLocalBulletin(saved);
+      setBulletins((prev) =>
+        sortBulletinsList([saved, ...prev.filter((b) => b.id !== saved.id)])
+      );
+      if (!usingLocalMode) {
+        logActivity(user.uid, 'bulletin_published', recordSummary).catch(() => {});
+      } else {
+        appendLocalActivity(user.uid, 'bulletin_published', recordSummary);
+      }
+      pushToast(
+        draft.active
+          ? 'Announcement live for all registered learners'
+          : 'Draft announcement saved',
+        'success'
+      );
+    } catch (err) {
+      if (isPermissionOrOfflineError(err)) {
+        const localEntry: BulletinRecord = {
+          id: `local_bul_${now}_${Math.random().toString(36).slice(2, 6)}`,
+          ...draft,
+          createdAt: now,
+          updatedAt: now,
+        };
+        upsertLocalBulletin(localEntry);
+        setBulletins((prev) => sortBulletinsList([localEntry, ...prev]));
+        appendLocalActivity(user.uid, 'bulletin_published', recordSummary);
+        pushToast(
+          draft.active
+            ? 'Announcement saved in this browser — publish Firestore rules to sync to all learners'
+            : 'Draft saved in this browser',
+          'success'
+        );
+      } else {
+        const msg = getFriendlyFirebaseError(err);
+        pushToast(msg, 'error');
+        throw err;
+      }
+    }
+  };
+
+  const handleUpdateBulletin = async (
+    id: string,
+    updates: Partial<Omit<BulletinRecord, 'id' | 'createdAt' | 'createdBy'>>
+  ) => {
+    if (!user) return;
+    const existing = bulletins.find((b) => b.id === id);
+    if (!existing) return;
+    const now = Date.now();
+    const merged: BulletinRecord = { ...existing, ...updates, updatedAt: now };
+
+    upsertLocalBulletin(merged);
+    setBulletins((prev) =>
+      sortBulletinsList(prev.map((b) => (b.id === id ? merged : b)))
+    );
+
+    if (id.startsWith('local_')) {
+      appendLocalActivity(user.uid, 'bulletin_updated', `Updated announcement: ${merged.title}`);
+      pushToast('Announcement updated', 'success');
+      return;
+    }
+
+    try {
+      await updateBulletin(id, updates);
+      if (!usingLocalMode) {
+        logActivity(
+          user.uid,
+          'bulletin_updated',
+          `Updated announcement: ${merged.title}`
+        ).catch(() => {});
+      } else {
+        appendLocalActivity(user.uid, 'bulletin_updated', `Updated announcement: ${merged.title}`);
+      }
+      pushToast('Announcement updated', 'success');
+    } catch (err) {
+      if (isPermissionOrOfflineError(err)) {
+        appendLocalActivity(user.uid, 'bulletin_updated', `Updated announcement: ${merged.title}`);
+        pushToast('Announcement updated locally', 'success');
+      } else {
+        pushToast(getFriendlyFirebaseError(err), 'error');
+      }
+    }
+  };
+
+  const handleDeleteBulletin = async (bulletin: BulletinRecord) => {
+    if (!user) return;
+    removeLocalBulletin(bulletin.id);
+    setBulletins((prev) => prev.filter((b) => b.id !== bulletin.id));
+
+    if (bulletin.id.startsWith('local_')) {
+      appendLocalActivity(user.uid, 'bulletin_deleted', `Deleted announcement: ${bulletin.title}`);
+      pushToast('Announcement deleted', 'success');
+      return;
+    }
+
+    try {
+      await deleteBulletin(bulletin.id);
+      if (!usingLocalMode) {
+        logActivity(
+          user.uid,
+          'bulletin_deleted',
+          `Deleted announcement: ${bulletin.title}`
+        ).catch(() => {});
+      } else {
+        appendLocalActivity(user.uid, 'bulletin_deleted', `Deleted announcement: ${bulletin.title}`);
+      }
+      pushToast('Announcement deleted', 'success');
+    } catch (err) {
+      if (isPermissionOrOfflineError(err)) {
+        appendLocalActivity(user.uid, 'bulletin_deleted', `Deleted announcement: ${bulletin.title}`);
+        pushToast('Announcement removed from this browser', 'success');
+      } else {
+        pushToast(getFriendlyFirebaseError(err), 'error');
+      }
+    }
+  };
+
   // --- Learner Portal Action Handlers ---
   const handleLearnerDownloadPdf = async (offer: SharedOfferRecord) => {
     if (!user?.email) return;
@@ -1671,9 +1899,41 @@ export default function App() {
       setAdminNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
     } else {
       setLearnerNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+      if (learnerBulletins.length > 0) {
+        const ids = learnerBulletins.map((b) => b.id);
+        markAllBulletinsReadLocal(email, ids);
+        setReadBulletinIds((prev) => {
+          const next = new Set(prev);
+          ids.forEach((id) => next.add(id));
+          return next;
+        });
+      }
     }
     markAllNotificationsReadCloud(list).catch(() => {});
     pushToast('All notifications marked read', 'success');
+  };
+
+  const handleMarkBulletinRead = (bulletinId: string) => {
+    if (!user?.email) return;
+    markBulletinReadLocal(user.email, bulletinId);
+    setReadBulletinIds((prev) => {
+      if (prev.has(bulletinId)) return prev;
+      const next = new Set(prev);
+      next.add(bulletinId);
+      return next;
+    });
+  };
+
+  const handleMarkAllBulletinsRead = () => {
+    if (!user?.email || learnerBulletins.length === 0) return;
+    const ids = learnerBulletins.map((b) => b.id);
+    markAllBulletinsReadLocal(user.email, ids);
+    setReadBulletinIds((prev) => {
+      const next = new Set(prev);
+      ids.forEach((id) => next.add(id));
+      return next;
+    });
+    pushToast('All announcements marked read', 'success');
   };
 
   const blockedEmailsSet = useMemo(
@@ -1713,6 +1973,7 @@ export default function App() {
     (i) => !isDispatchedStatus(i.status) && !i.revoked && !blockedEmailsSet.has(i.email.trim().toLowerCase())
   ).length;
   const unreadAdminCount = adminNotifications.filter((n) => !n.read).length;
+  const liveBulletinsCount = bulletins.filter((b) => b.active).length;
   const localUnsyncedCount = interns.filter((i) => i.id.startsWith('local_')).length;
 
   const navItems: Array<{ id: AppView; label: string; shortLabel: string; icon: React.ReactNode; count?: number }> = [
@@ -1724,6 +1985,13 @@ export default function App() {
       shortLabel: 'Send',
       icon: <Send className="w-4 h-4" />,
       count: pendingCount > 0 ? pendingCount : undefined,
+    },
+    {
+      id: 'bulletins',
+      label: 'Bulletin Board',
+      shortLabel: 'Board',
+      icon: <Megaphone className="w-4 h-4" />,
+      count: liveBulletinsCount > 0 ? liveBulletinsCount : undefined,
     },
     {
       id: 'notifications',
@@ -1742,7 +2010,10 @@ export default function App() {
     { id: 'activity', label: 'Activity', shortLabel: 'Log', icon: <History className="w-4 h-4" /> },
   ];
 
-  const bottomNavItems = navItems.filter((item) => item.id !== 'security');
+  // Keep mobile bottom navigation bar at exactly 5 primary thumb destinations
+  const bottomNavItems = navItems.filter(
+    (item) => item.id !== 'builder' && item.id !== 'activity'
+  );
 
   const viewTitles: Record<AppView, { title: string; subtitle: string }> = {
     interns: {
@@ -1757,6 +2028,10 @@ export default function App() {
       title: 'Dispatch Queue',
       subtitle: 'Step through pending interns to preview, download PDFs, and launch Gmail drafts.',
     },
+    bulletins: {
+      title: 'Bulletin Board',
+      subtitle: 'Publish banner or text announcements delivered instantly to every registered learner.',
+    },
     notifications: {
       title: 'Notifications',
       subtitle: 'Real-time alerts whenever learners sign in, view, download, acknowledge, accept, or ask questions.',
@@ -1767,7 +2042,7 @@ export default function App() {
     },
     activity: {
       title: 'Activity',
-      subtitle: 'Audit trail of added interns, exports, blocks, and sent offers.',
+      subtitle: 'Audit trail of added interns, exports, announcements, blocks, and sent offers.',
     },
   };
 
@@ -1779,6 +2054,22 @@ export default function App() {
           onBack={() => {
             window.history.replaceState(null, '', window.location.pathname + window.location.search);
             setVerifyRoute({ active: false, token: '' });
+          }}
+        />
+        <OfflineIndicator />
+      </ErrorBoundary>
+    );
+  }
+
+  if (introRoute) {
+    return (
+      <ErrorBoundary>
+        <IntroVideoModal
+          open
+          standalone
+          onClose={() => {
+            window.history.replaceState(null, '', window.location.pathname + window.location.search);
+            setIntroRoute(false);
           }}
         />
         <OfflineIndicator />
@@ -1807,6 +2098,11 @@ export default function App() {
           onSignIn={handleSignIn}
           isSigningIn={isSigningIn}
           error={authError}
+          onOpenIntroVideo={() => setIntroVideoOpen(true)}
+        />
+        <IntroVideoModal
+          open={introVideoOpen}
+          onClose={() => setIntroVideoOpen(false)}
         />
         <OfflineIndicator />
       </ErrorBoundary>
@@ -1821,6 +2117,8 @@ export default function App() {
           user={user}
           offer={learnerOffer}
           notifications={learnerNotifications}
+          bulletins={learnerBulletins}
+          readBulletinIds={readBulletinIds}
           loading={learnerLoading}
           blockedRecord={learnerBlocked}
           onSignOut={handleSignOut}
@@ -1832,6 +2130,13 @@ export default function App() {
           onMarkAllNotifsRead={() =>
             handleMarkAllNotifsRead(user.email || '', learnerNotifications, false)
           }
+          onMarkBulletinRead={handleMarkBulletinRead}
+          onMarkAllBulletinsRead={handleMarkAllBulletinsRead}
+          onOpenIntroVideo={() => setIntroVideoOpen(true)}
+        />
+        <IntroVideoModal
+          open={introVideoOpen}
+          onClose={() => setIntroVideoOpen(false)}
         />
         <OfflineIndicator />
         <div
@@ -1910,6 +2215,14 @@ export default function App() {
           </nav>
 
           <div className="p-4 border-t border-[#E2E8F0] space-y-3">
+            <button
+              type="button"
+              onClick={() => setIntroVideoOpen(true)}
+              className="w-full flex items-center justify-center gap-2 py-2 text-[12.5px] font-semibold text-[#0F172A] bg-[#FEF3C7]/70 border border-[#F59E0B]/40 rounded-md hover:bg-[#FEF3C7] transition-colors cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              Watch 60s Intro
+            </button>
             <PWAInstallButton variant="sidebar" />
             <div className="flex items-center gap-2.5">
               {user.photoURL ? (
@@ -1999,6 +2312,17 @@ export default function App() {
                 ))}
               </nav>
               <div className="p-4 border-t border-[#E2E8F0] space-y-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileNavOpen(false);
+                    setIntroVideoOpen(true);
+                  }}
+                  className="w-full flex items-center justify-center gap-2 py-2 text-[13px] font-semibold text-[#0F172A] bg-[#FEF3C7]/70 border border-[#F59E0B]/40 rounded-md hover:bg-[#FEF3C7] transition-colors cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  Watch 60s Intro
+                </button>
                 <PWAInstallButton variant="sidebar" />
                 <div className="text-[12px] font-medium text-[#0F172A] truncate">
                   {user.email}
@@ -2198,6 +2522,17 @@ export default function App() {
               />
             )}
 
+            {view === 'bulletins' && (
+              <BulletinBoardView
+                bulletins={bulletins}
+                loading={dataLoading && bulletins.length === 0}
+                onPublish={handlePublishBulletin}
+                onUpdate={handleUpdateBulletin}
+                onDelete={handleDeleteBulletin}
+                onOpenIntroVideo={() => setIntroVideoOpen(true)}
+              />
+            )}
+
             {view === 'notifications' && (
               <NotificationsView
                 notifications={adminNotifications}
@@ -2318,6 +2653,11 @@ export default function App() {
           busy={deleting}
           onConfirm={handleConfirmDelete}
           onCancel={() => setDeleteTargets([])}
+        />
+
+        <IntroVideoModal
+          open={introVideoOpen}
+          onClose={() => setIntroVideoOpen(false)}
         />
 
         <OfflineIndicator />

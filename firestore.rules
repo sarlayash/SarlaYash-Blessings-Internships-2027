@@ -1,11 +1,18 @@
 rules_version = '2';
 
-// Role-based Firestore security rules for OfferDesk (sarlayash-mission-day-2).
-// Admin: kapilnarula27july@gmail.com (full access to settings, interns, offers, blocked_users, activity, notifications)
-// Learner: any verified, non-blocked Google account (can ONLY read/acknowledge/accept their OWN non-revoked offer letter and read their OWN notifications)
-// Apply in Firebase Console -> Firestore Database -> Rules -> Publish.
+// Unified, single-block Firestore security rules for project: sarlayash-mission-day-2
+// Fixes the duplicate `match /databases/{database}/documents` block and early default-deny.
+// Covers BOTH:
+//   1. OfferDesk (Admin: kapilnarula27july@gmail.com | Learners: verified non-blocked Google users)
+//   2. Existing Mission Day 2 collections (admins, ecosystem_metrics, internshipCertificates,
+//      day2_responses, mission_users, mission_assignments, email_audit, public_credentials)
+//
+// Apply in Firebase Console -> Firestore Database -> Rules -> Paste -> Publish.
 service cloud.firestore {
   match /databases/{database}/documents {
+    // =========================================================
+    // Helper Functions (OfferDesk)
+    // =========================================================
     function isSignedIn() {
       return request.auth != null
         && request.auth.token.email_verified == true
@@ -26,7 +33,9 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/blocked_users/$(request.auth.token.email.lower()));
     }
 
-    // Admin-private settings, intern master list, and audit log
+    // =========================================================
+    // OfferDesk: Admin-Private Settings, Interns & Audit Log
+    // =========================================================
     match /users/{userId}/settings/{docId} {
       allow read, write: if isAdminOwner(userId);
     }
@@ -39,9 +48,9 @@ service cloud.firestore {
       allow read, write: if isAdminOwner(userId);
     }
 
-    // Blocklist keyed by lowercase email.
-    // Admin manages all entries (and cannot accidentally block the admin email itself);
-    // a signed-in user may ONLY check whether their own email is blocked.
+    // =========================================================
+    // OfferDesk: Blocked Users (Fake Account Lockout)
+    // =========================================================
     match /blocked_users/{emailLower} {
       allow get: if isFixedAdmin()
         || (isSignedIn() && request.auth.token.email.lower() == emailLower);
@@ -52,8 +61,9 @@ service cloud.firestore {
         && request.resource.data.email.lower() == emailLower;
     }
 
-    // Shared offer records keyed by lowercase intern email.
-    // Blocked users and revoked offers are denied at the database layer.
+    // =========================================================
+    // OfferDesk: Shared Offer Letters (Keyed by lowercase email)
+    // =========================================================
     match /offers/{emailLower} {
       allow get: if isFixedAdmin()
         || (isSignedIn()
@@ -87,9 +97,9 @@ service cloud.firestore {
           && (!('learnerNote' in request.resource.data) || (request.resource.data.learnerNote is string && request.resource.data.learnerNote.size() <= 600)));
     }
 
-    // In-app notifications for both admin and learners.
-    // Blocked users cannot create or read notifications; all learner payloads are length-bounded
-    // and restricted to valid event types targeting only the admin or themselves.
+    // =========================================================
+    // OfferDesk: In-App Notifications (Admin + Individual Learners)
+    // =========================================================
     match /notifications/{notifId} {
       allow create: if isFixedAdmin()
         || (isSignedIn()
@@ -126,7 +136,83 @@ service cloud.firestore {
       allow delete: if isFixedAdmin();
     }
 
-    // Default deny for everything else
+    // =========================================================
+    // OfferDesk: Bulletin Board (Broadcast Announcements)
+    // Admin creates/edits/archives/deletes; all verified non-blocked
+    // learners read active announcements as live in-app notifications.
+    // =========================================================
+    match /bulletins/{bulletinId} {
+      allow read: if isFixedAdmin()
+        || (isSignedIn()
+          && !isBlocked()
+          && resource.data.active == true);
+      allow create, update: if isFixedAdmin()
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 140
+        && request.resource.data.message is string
+        && request.resource.data.message.size() <= 2000
+        && request.resource.data.format in ['banner', 'text']
+        && request.resource.data.tone in ['info', 'important', 'celebration', 'urgent']
+        && request.resource.data.active is bool
+        && (!('bannerUrl' in request.resource.data) || (request.resource.data.bannerUrl is string && request.resource.data.bannerUrl.size() <= 500))
+        && (!('bannerDataUrl' in request.resource.data) || (request.resource.data.bannerDataUrl is string && request.resource.data.bannerDataUrl.size() <= 220000))
+        && (!('ctaUrl' in request.resource.data) || (request.resource.data.ctaUrl is string && request.resource.data.ctaUrl.size() <= 500));
+      allow delete: if isFixedAdmin();
+    }
+
+    // =========================================================
+    // Existing Mission Day 2 Collections (Preserved)
+    // =========================================================
+    match /admins/{adminId} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
+    match /ecosystem_metrics/{docId} {
+      allow read: if true;
+      allow create: if true;
+      allow update: if true;
+      allow delete: if false;
+    }
+
+    match /internshipCertificates/{certificateId} {
+      allow create: if true;
+      allow read: if true;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /day2_responses/{responseId} {
+      allow create: if true;
+      allow read: if true;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /mission_users/{userId} {
+      allow read, write: if request.auth != null;
+    }
+
+    match /mission_assignments/{assignmentId} {
+      allow read, write: if request.auth != null;
+    }
+
+    match /email_audit/{emailId} {
+      allow read, write: if request.auth != null;
+    }
+
+    match /public_credentials/{credentialId} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if true;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // =========================================================
+    // Default Deny (Single block at bottom)
+    // =========================================================
     match /{document=**} {
       allow read, write: if false;
     }

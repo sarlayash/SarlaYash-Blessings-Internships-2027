@@ -214,6 +214,72 @@ service cloud.firestore {
       allow delete: if isFixedAdmin();
     }
 
+    match /bulletins/{bulletinId} {
+      allow read: if isFixedAdmin()
+        || (isSignedIn()
+          && !isBlocked()
+          && resource.data.active == true);
+      allow create, update: if isFixedAdmin()
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 140
+        && request.resource.data.message is string
+        && request.resource.data.message.size() <= 2000
+        && request.resource.data.format in ['banner', 'text']
+        && request.resource.data.tone in ['info', 'important', 'celebration', 'urgent']
+        && request.resource.data.active is bool
+        && (!('bannerUrl' in request.resource.data) || (request.resource.data.bannerUrl is string && request.resource.data.bannerUrl.size() <= 500))
+        && (!('bannerDataUrl' in request.resource.data) || (request.resource.data.bannerDataUrl is string && request.resource.data.bannerDataUrl.size() <= 220000))
+        && (!('ctaUrl' in request.resource.data) || (request.resource.data.ctaUrl is string && request.resource.data.ctaUrl.size() <= 500));
+      allow delete: if isFixedAdmin();
+    }
+
+    match /admins/{adminId} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
+    match /ecosystem_metrics/{docId} {
+      allow read: if true;
+      allow create: if true;
+      allow update: if true;
+      allow delete: if false;
+    }
+
+    match /internshipCertificates/{certificateId} {
+      allow create: if true;
+      allow read: if true;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /day2_responses/{responseId} {
+      allow create: if true;
+      allow read: if true;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /mission_users/{userId} {
+      allow read, write: if request.auth != null;
+    }
+
+    match /mission_assignments/{assignmentId} {
+      allow read, write: if request.auth != null;
+    }
+
+    match /email_audit/{emailId} {
+      allow read, write: if request.auth != null;
+    }
+
+    match /public_credentials/{credentialId} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if true;
+      allow update: if false;
+      allow delete: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

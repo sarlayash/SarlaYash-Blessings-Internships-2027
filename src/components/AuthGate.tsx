@@ -3,6 +3,7 @@ import {
   ArrowRight,
   ChevronDown,
   Mail,
+  Play,
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
@@ -19,6 +20,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 
 interface AuthGateProps {
   onSignIn: () => void;
+  onOpenIntroVideo: () => void;
   isSigningIn: boolean;
   error: string | null;
 }
@@ -43,6 +45,7 @@ const JOURNEY_STEPS = [
 
 export const AuthGate: React.FC<AuthGateProps> = ({
   onSignIn,
+  onOpenIntroVideo,
   isSigningIn,
   error,
 }) => {
@@ -56,6 +59,14 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           OfferDesk
         </span>
         <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenIntroVideo}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#7F1D1D] bg-[#FEF2F2] border border-[#FECACA] rounded-md hover:bg-[#FEE2E2] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Play className="w-3.5 h-3.5 fill-current" />
+            60s Intro
+          </button>
           <a
             href="#faqs"
             className="hidden md:inline-flex items-center px-3 py-2 text-[12.5px] font-medium text-[#475569] hover:text-[#0F172A] transition-colors whitespace-nowrap"
@@ -163,6 +174,14 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 Apply: namaste@sarlayash.com
                 <ArrowRight className="w-3.5 h-3.5" />
               </a>
+              <button
+                type="button"
+                onClick={onOpenIntroVideo}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-[13.5px] font-semibold text-[#0F172A] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F1F5F9] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Play className="w-4 h-4 text-[#7F1D1D] fill-current" />
+                Watch 60s Intro
+              </button>
               <PWAInstallButton variant="banner" />
             </div>
 

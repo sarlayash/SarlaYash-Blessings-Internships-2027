@@ -2,6 +2,7 @@ import {
   ActivityEntry,
   AppNotification,
   BlockedUserRecord,
+  BulletinRecord,
   InternRecord,
   OfferTemplate,
   SharedOfferRecord,
@@ -16,6 +17,8 @@ function key(uid: string, bucket: 'template' | 'interns' | 'activity'): string {
 const SHARED_OFFERS_KEY = `offerdesk_${STORAGE_VERSION}_shared_offers`;
 const SHARED_NOTIFS_KEY = `offerdesk_${STORAGE_VERSION}_shared_notifications`;
 const BLOCKED_USERS_KEY = `offerdesk_${STORAGE_VERSION}_blocked_users`;
+const BULLETINS_KEY = `offerdesk_${STORAGE_VERSION}_bulletins`;
+const BULLETIN_READS_PREFIX = `offerdesk_${STORAGE_VERSION}_bulletin_reads_`;
 
 export function loadLocalTemplate(uid: string): OfferTemplate | null {
   try {
@@ -194,6 +197,76 @@ export function removeLocalBlockedUser(email: string): void {
     const map = loadLocalBlockedUsers();
     delete map[clean];
     localStorage.setItem(BLOCKED_USERS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore quota failures
+  }
+}
+
+export function loadLocalBulletins(): BulletinRecord[] {
+  try {
+    const raw = localStorage.getItem(BULLETINS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as BulletinRecord[]).sort((a, b) => {
+      if (Boolean(b.pinned) !== Boolean(a.pinned)) return b.pinned ? 1 : -1;
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalBulletins(items: BulletinRecord[]): void {
+  try {
+    localStorage.setItem(BULLETINS_KEY, JSON.stringify(items.slice(0, 100)));
+  } catch {
+    // Ignore quota failures
+  }
+}
+
+export function upsertLocalBulletin(entry: BulletinRecord): void {
+  const existing = loadLocalBulletins().filter((b) => b.id !== entry.id);
+  saveLocalBulletins([entry, ...existing]);
+}
+
+export function removeLocalBulletin(id: string): void {
+  saveLocalBulletins(loadLocalBulletins().filter((b) => b.id !== id));
+}
+
+export function loadReadBulletinIds(email: string): Set<string> {
+  try {
+    const clean = email.trim().toLowerCase();
+    const raw = localStorage.getItem(`${BULLETIN_READS_PREFIX}${clean}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? (parsed as string[]) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function markBulletinReadLocal(email: string, bulletinId: string): void {
+  try {
+    const clean = email.trim().toLowerCase();
+    const set = loadReadBulletinIds(clean);
+    set.add(bulletinId);
+    localStorage.setItem(
+      `${BULLETIN_READS_PREFIX}${clean}`,
+      JSON.stringify(Array.from(set).slice(-300))
+    );
+  } catch {
+    // Ignore quota failures
+  }
+}
+
+export function markAllBulletinsReadLocal(email: string, bulletinIds: string[]): void {
+  try {
+    const clean = email.trim().toLowerCase();
+    const set = loadReadBulletinIds(clean);
+    bulletinIds.forEach((id) => set.add(id));
+    localStorage.setItem(
+      `${BULLETIN_READS_PREFIX}${clean}`,
+      JSON.stringify(Array.from(set).slice(-300))
+    );
   } catch {
     // Ignore quota failures
   }

@@ -105,7 +105,30 @@ export type NotificationType =
   | 'learner_question'
   | 'offer_issued'
   | 'offer_updated'
-  | 'offer_sent';
+  | 'offer_sent'
+  | 'bulletin';
+
+export type BulletinFormat = 'banner' | 'text';
+export type BulletinTone = 'info' | 'important' | 'celebration' | 'urgent';
+export type BulletinBannerPreset = 'official' | 'obsidian' | 'emerald' | 'custom';
+
+export interface BulletinRecord {
+  id: string;
+  title: string;
+  message: string;
+  format: BulletinFormat;
+  tone: BulletinTone;
+  bannerPreset?: BulletinBannerPreset;
+  bannerUrl?: string;
+  bannerDataUrl?: string;
+  ctaLabel?: string;
+  ctaUrl?: string;
+  pinned?: boolean;
+  active: boolean;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+}
 
 export interface AppNotification {
   id: string;
@@ -175,7 +198,10 @@ export type ActivityAction =
   | 'learner_accessed'
   | 'user_blocked'
   | 'user_unblocked'
-  | 'offer_revoked';
+  | 'offer_revoked'
+  | 'bulletin_published'
+  | 'bulletin_updated'
+  | 'bulletin_deleted';
 
 export interface ActivityEntry {
   id: string;
@@ -191,6 +217,7 @@ export type AppView =
   | 'interns'
   | 'builder'
   | 'dispatch'
+  | 'bulletins'
   | 'notifications'
   | 'security'
   | 'activity';

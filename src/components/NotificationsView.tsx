@@ -81,6 +81,11 @@ const TYPE_META: Record<NotificationType, { label: string; icon: React.ReactNode
     icon: <Send className="w-4 h-4 text-[#15803D]" />,
     tone: 'text-[#15803D]',
   },
+  bulletin: {
+    label: 'Bulletin',
+    icon: <Bell className="w-4 h-4 text-[#CAA040]" />,
+    tone: 'text-[#92400E]',
+  },
 };
 
 export const NotificationsView: React.FC<NotificationsViewProps> = ({

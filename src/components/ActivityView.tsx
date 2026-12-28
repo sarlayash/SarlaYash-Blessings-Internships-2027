@@ -23,6 +23,9 @@ const ACTION_LABELS: Record<ActivityEntry['action'], string> = {
   user_blocked: 'User Blocked',
   user_unblocked: 'User Unblocked',
   offer_revoked: 'Offer Revoked',
+  bulletin_published: 'Bulletin Published',
+  bulletin_updated: 'Bulletin Updated',
+  bulletin_deleted: 'Bulletin Deleted',
 };
 
 export const ActivityView: React.FC<ActivityViewProps> = ({ entries, loading }) => {

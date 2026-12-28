@@ -10,7 +10,9 @@ import {
   FileText,
   LogOut,
   Mail,
+  Megaphone,
   MessageSquare,
+  Play,
   Send,
   ShieldCheck,
   UserCheck,
@@ -25,7 +27,13 @@ import {
   resolveOfferForIntern,
 } from '../lib/defaults';
 import { OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
-import { AppNotification, BlockedUserRecord, SharedOfferRecord } from '../types';
+import {
+  AppNotification,
+  BlockedUserRecord,
+  BulletinRecord,
+  SharedOfferRecord,
+} from '../types';
+import { BulletinCard } from './BulletinCard';
 import { OfferLetterPreview } from './OfferLetterPreview';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -34,6 +42,8 @@ interface LearnerPortalViewProps {
   offer: SharedOfferRecord | null;
   blockedRecord: BlockedUserRecord | null;
   notifications: AppNotification[];
+  bulletins: BulletinRecord[];
+  readBulletinIds: Set<string>;
   loading: boolean;
   onSignOut: () => void;
   onDownloadPdf: (offer: SharedOfferRecord) => Promise<void>;
@@ -42,15 +52,20 @@ interface LearnerPortalViewProps {
   onSendQuestion: (message: string, offer: SharedOfferRecord | null) => Promise<boolean>;
   onMarkNotifRead: (notifId: string) => void;
   onMarkAllNotifsRead: () => void;
+  onMarkBulletinRead: (bulletinId: string) => void;
+  onMarkAllBulletinsRead: () => void;
+  onOpenIntroVideo: () => void;
 }
 
-type LearnerTab = 'offer' | 'accept' | 'ask' | 'notifications';
+type LearnerTab = 'offer' | 'bulletin' | 'accept' | 'ask' | 'notifications';
 
 export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
   user,
   offer,
   blockedRecord,
   notifications,
+  bulletins,
+  readBulletinIds,
   loading,
   onSignOut,
   onDownloadPdf,
@@ -59,6 +74,9 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
   onSendQuestion,
   onMarkNotifRead,
   onMarkAllNotifsRead,
+  onMarkBulletinRead,
+  onMarkAllBulletinsRead,
+  onOpenIntroVideo,
 }) => {
   const [tab, setTab] = useState<LearnerTab>('offer');
   const [checkedCriteria, setCheckedCriteria] = useState<Set<number>>(new Set());
@@ -76,10 +94,40 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
     return () => window.clearInterval(timer);
   }, [cooldownSec]);
 
-  const unreadCount = useMemo(
-    () => notifications.filter((n) => !n.read).length,
-    [notifications]
+  const unreadBulletinsCount = useMemo(
+    () => bulletins.filter((b) => !readBulletinIds.has(b.id)).length,
+    [bulletins, readBulletinIds]
   );
+
+  // Merge active Bulletin Board announcements directly into the Notifications inbox
+  const combinedNotifications = useMemo<Array<AppNotification & { bulletinId?: string }>>(() => {
+    const asNotifs: Array<AppNotification & { bulletinId?: string }> = bulletins.map((b) => ({
+      id: `bulletin_${b.id}`,
+      bulletinId: b.id,
+      recipientEmail: (user.email || '').toLowerCase(),
+      recipientRole: 'learner',
+      actorEmail: b.createdBy,
+      actorName: 'SarlaYash Admin',
+      type: 'bulletin',
+      title: b.title,
+      message: b.message,
+      read: readBulletinIds.has(b.id),
+      createdAt: b.createdAt,
+    }));
+    const merged: Array<AppNotification & { bulletinId?: string }> = [...notifications, ...asNotifs];
+    return merged.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }, [notifications, bulletins, readBulletinIds, user.email]);
+
+  const unreadCount = useMemo(
+    () => combinedNotifications.filter((n) => !n.read).length,
+    [combinedNotifications]
+  );
+
+  const featuredBulletin = useMemo(() => {
+    const pinnedUnread = bulletins.find((b) => b.pinned && !readBulletinIds.has(b.id));
+    if (pinnedUnread) return pinnedUnread;
+    return bulletins.find((b) => b.pinned) || null;
+  }, [bulletins, readBulletinIds]);
 
   const resolvedOffer = useMemo(
     () => (offer ? resolveOfferForIntern(offer.templateSnapshot, offer) : null),
@@ -226,7 +274,15 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <div className="hidden sm:block">
+          <button
+            type="button"
+            onClick={onOpenIntroVideo}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#7F1D1D] bg-[#FEF2F2] border border-[#FECACA] rounded-md hover:bg-[#FEE2E2] cursor-pointer whitespace-nowrap"
+          >
+            <Play className="w-3.5 h-3.5 fill-current" />
+            <span className="hidden sm:inline">60s Intro</span>
+          </button>
+          <div className="hidden md:block">
             <PWAInstallButton variant="header" />
           </div>
           <button
@@ -314,11 +370,26 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
           )}
         </div>
 
+        {/* Pinned Bulletin Highlight */}
+        {featuredBulletin && tab !== 'bulletin' && (
+          <BulletinCard
+            bulletin={featuredBulletin}
+            unread={!readBulletinIds.has(featuredBulletin.id)}
+            onMarkRead={() => onMarkBulletinRead(featuredBulletin.id)}
+            compact
+          />
+        )}
+
         {/* Navigation tabs */}
         <div className="flex flex-wrap items-center gap-1.5 border-b border-[#E2E8F0] pb-3 no-print">
           {(
             [
               ['offer', 'My Offer Letter', <FileText key="f" className="w-4 h-4" />],
+              [
+                'bulletin',
+                `Bulletin Board${unreadBulletinsCount > 0 ? ` (${unreadBulletinsCount})` : ''}`,
+                <Megaphone key="mb" className="w-4 h-4" />,
+              ],
               ['accept', 'Acknowledge & Accept', <UserCheck key="u" className="w-4 h-4" />],
               ['ask', 'Questions / Updates', <MessageSquare key="m" className="w-4 h-4" />],
               [
@@ -344,8 +415,54 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
           ))}
         </div>
 
-        {/* Loading */}
-        {loading ? (
+        {/* Bulletin Board Tab (visible even if no offer issued yet) */}
+        {tab === 'bulletin' ? (
+          <div className="space-y-4 max-w-4xl">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-[17px] font-bold text-[#0F172A]">
+                  Official Bulletin Board
+                </h2>
+                <p className="text-[13px] text-[#64748B]">
+                  Important cohort announcements and updates from SarlaYash Learning Solutions LLP.
+                </p>
+              </div>
+              {unreadBulletinsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={onMarkAllBulletinsRead}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-[#15803D] bg-white border border-[#BBF7D0] rounded-md hover:bg-[#F0FDF4] cursor-pointer"
+                >
+                  <CheckCheck className="w-3.5 h-3.5" />
+                  Mark All Read
+                </button>
+              )}
+            </div>
+
+            {bulletins.length === 0 ? (
+              <div className="bg-white border border-[#E2E8F0] rounded-lg px-6 py-16 text-center space-y-2">
+                <Megaphone className="w-8 h-8 text-[#94A3B8] mx-auto" />
+                <div className="text-[15px] font-semibold text-[#0F172A]">
+                  No announcements yet
+                </div>
+                <p className="text-[13px] text-[#64748B]">
+                  Important updates from the administrator will appear here and in your Notifications tab.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {bulletins.map((b) => (
+                  <BulletinCard
+                    key={b.id}
+                    bulletin={b}
+                    unread={!readBulletinIds.has(b.id)}
+                    onMarkRead={() => onMarkBulletinRead(b.id)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        ) : loading ? (
           <div className="bg-white border border-[#E2E8F0] rounded-lg p-8 space-y-4">
             <div className="h-6 bg-[#F1F5F9] rounded w-1/3 animate-pulse" />
             <div className="h-48 bg-[#F1F5F9] rounded animate-pulse" />
@@ -670,17 +787,20 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
               </div>
             )}
 
-            {/* Tab: Learner Notifications */}
+            {/* Tab: Learner Notifications (personal alerts + live Bulletin Board announcements) */}
             {tab === 'notifications' && (
               <div className="max-w-3xl bg-white border border-[#E2E8F0] rounded-lg overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-[#E2E8F0] flex items-center justify-between gap-3">
                   <span className="text-[14px] font-semibold text-[#0F172A]">
-                    Your Notifications ({notifications.length})
+                    Your Notifications ({combinedNotifications.length})
                   </span>
                   {unreadCount > 0 && (
                     <button
                       type="button"
-                      onClick={onMarkAllNotifsRead}
+                      onClick={() => {
+                        onMarkAllNotifsRead();
+                        onMarkAllBulletinsRead();
+                      }}
                       className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#15803D] hover:underline cursor-pointer"
                     >
                       <CheckCheck className="w-3.5 h-3.5" />
@@ -689,13 +809,13 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
                   )}
                 </div>
 
-                {notifications.length === 0 ? (
+                {combinedNotifications.length === 0 ? (
                   <div className="px-6 py-14 text-center text-[13px] text-[#64748B]">
-                    No notifications yet. Updates about your offer letter will appear here.
+                    No notifications yet. Offer updates and Bulletin Board announcements will appear here.
                   </div>
                 ) : (
                   <ul className="divide-y divide-[#F1F5F9]">
-                    {notifications.map((n) => (
+                    {combinedNotifications.map((n) => (
                       <li
                         key={n.id}
                         className={`px-5 py-4 flex items-start justify-between gap-4 ${
@@ -703,23 +823,41 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
                         }`}
                       >
                         <div className="space-y-0.5 min-w-0">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             {!n.read && (
                               <span className="w-2 h-2 rounded-full bg-[#7F1D1D] shrink-0" />
+                            )}
+                            {n.type === 'bulletin' && (
+                              <span className="text-[11px] font-semibold uppercase tracking-wide text-[#92400E]">
+                                Bulletin
+                              </span>
                             )}
                             <span className="text-[13.5px] font-semibold text-[#0F172A]">
                               {n.title}
                             </span>
                           </div>
-                          <p className="text-[13px] text-[#475569] leading-relaxed">{n.message}</p>
-                          <div className="text-[11.5px] text-[#64748B]">
-                            {formatShortDateTime(n.createdAt)}
+                          <p className="text-[13px] text-[#475569] leading-relaxed whitespace-pre-line">
+                            {n.message}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-[#64748B]">
+                            <span>{formatShortDateTime(n.createdAt)}</span>
+                            {n.bulletinId && (
+                              <button
+                                type="button"
+                                onClick={() => setTab('bulletin')}
+                                className="text-[#1E3A8A] font-medium hover:underline cursor-pointer"
+                              >
+                                View on Bulletin Board
+                              </button>
+                            )}
                           </div>
                         </div>
                         {!n.read && (
                           <button
                             type="button"
-                            onClick={() => onMarkNotifRead(n.id)}
+                            onClick={() =>
+                              n.bulletinId ? onMarkBulletinRead(n.bulletinId) : onMarkNotifRead(n.id)
+                            }
                             className="px-2.5 py-1 text-[11.5px] font-medium text-[#334155] border border-[#CBD5E1] rounded hover:bg-[#F1F5F9] cursor-pointer shrink-0"
                           >
                             Read

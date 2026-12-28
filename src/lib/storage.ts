@@ -20,6 +20,7 @@ import {
   ActivityEntry,
   AppNotification,
   BlockedUserRecord,
+  BulletinRecord,
   InternRecord,
   OfferTemplate,
   SharedOfferRecord,
@@ -846,4 +847,156 @@ export async function setOfferRevokedState(
     updateDoc(doc(db, 'users', adminUid, 'interns', intern.id), patch),
     updateDoc(sharedOfferDocRef(emailLower), patch),
   ]);
+}
+
+// --- Bulletin Board (`bulletins/{bulletinId}`) ---
+
+function sortBulletins(rows: BulletinRecord[]): BulletinRecord[] {
+  return [...rows].sort((a, b) => {
+    if (Boolean(b.pinned) !== Boolean(a.pinned)) return b.pinned ? 1 : -1;
+    return (b.createdAt || 0) - (a.createdAt || 0);
+  });
+}
+
+function sanitizeBulletinUrl(raw?: string, allowMailto = false): string | undefined {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length > 500) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:') return trimmed;
+    if (allowMailto && parsed.protocol === 'mailto:') return trimmed;
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function sanitizeBulletinDataUrl(raw?: string): string | undefined {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length > 220_000) return undefined;
+  if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
+    return trimmed;
+  }
+  return undefined;
+}
+
+export async function publishBulletin(
+  draft: Omit<BulletinRecord, 'id' | 'createdAt' | 'updatedAt'>
+): Promise<BulletinRecord> {
+  const now = Date.now();
+  const payload = stripUndefined({
+    title: draft.title.trim().slice(0, 140),
+    message: draft.message.trim().slice(0, 2000),
+    format: draft.format,
+    tone: draft.tone,
+    bannerPreset: draft.bannerPreset || 'official',
+    bannerUrl: sanitizeBulletinUrl(draft.bannerUrl, false),
+    bannerDataUrl: sanitizeBulletinDataUrl(draft.bannerDataUrl),
+    ctaLabel: draft.ctaLabel?.trim().slice(0, 40) || undefined,
+    ctaUrl: sanitizeBulletinUrl(draft.ctaUrl, true),
+    pinned: Boolean(draft.pinned),
+    active: Boolean(draft.active),
+    createdBy: draft.createdBy.trim().toLowerCase(),
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  const path = 'bulletins';
+  try {
+    const docRef = await addDoc(collection(db, 'bulletins'), payload);
+    return {
+      id: docRef.id,
+      ...(payload as Omit<BulletinRecord, 'id'>),
+    };
+  } catch (error) {
+    console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.CREATE, path)));
+    throw error;
+  }
+}
+
+export async function updateBulletin(
+  bulletinId: string,
+  updates: Partial<Omit<BulletinRecord, 'id' | 'createdAt' | 'createdBy'>>
+): Promise<void> {
+  const path = `bulletins/${bulletinId}`;
+  const cleanUpdates = stripUndefined({
+    ...(updates.title !== undefined ? { title: updates.title.trim().slice(0, 140) } : {}),
+    ...(updates.message !== undefined ? { message: updates.message.trim().slice(0, 2000) } : {}),
+    ...(updates.format !== undefined ? { format: updates.format } : {}),
+    ...(updates.tone !== undefined ? { tone: updates.tone } : {}),
+    ...(updates.bannerPreset !== undefined ? { bannerPreset: updates.bannerPreset } : {}),
+    ...(updates.bannerUrl !== undefined ? { bannerUrl: sanitizeBulletinUrl(updates.bannerUrl, false) || '' } : {}),
+    ...(updates.bannerDataUrl !== undefined ? { bannerDataUrl: sanitizeBulletinDataUrl(updates.bannerDataUrl) || '' } : {}),
+    ...(updates.ctaLabel !== undefined ? { ctaLabel: updates.ctaLabel.trim().slice(0, 40) } : {}),
+    ...(updates.ctaUrl !== undefined ? { ctaUrl: sanitizeBulletinUrl(updates.ctaUrl, true) || '' } : {}),
+    ...(updates.pinned !== undefined ? { pinned: Boolean(updates.pinned) } : {}),
+    ...(updates.active !== undefined ? { active: Boolean(updates.active) } : {}),
+    updatedAt: Date.now(),
+  });
+  try {
+    await updateDoc(doc(db, 'bulletins', bulletinId), cleanUpdates);
+  } catch (error) {
+    console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.UPDATE, path)));
+    throw error;
+  }
+}
+
+export async function deleteBulletin(bulletinId: string): Promise<void> {
+  const path = `bulletins/${bulletinId}`;
+  try {
+    await deleteDoc(doc(db, 'bulletins', bulletinId));
+  } catch (error) {
+    console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.DELETE, path)));
+    throw error;
+  }
+}
+
+export function subscribeBulletinsForAdmin(
+  onData: (bulletins: BulletinRecord[]) => void,
+  onError: (error: unknown) => void
+): () => void {
+  const path = 'bulletins';
+  const q = query(collection(db, 'bulletins'), limit(100));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<BulletinRecord, 'id'>),
+      }));
+      onData(sortBulletins(rows));
+    },
+    (error) => {
+      console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.LIST, path)));
+      onError(error);
+    }
+  );
+}
+
+export function subscribeActiveBulletinsForLearner(
+  onData: (bulletins: BulletinRecord[]) => void,
+  onError: (error: unknown) => void
+): () => void {
+  const path = 'bulletins';
+  const q = query(
+    collection(db, 'bulletins'),
+    where('active', '==', true),
+    limit(50)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<BulletinRecord, 'id'>),
+      }));
+      onData(sortBulletins(rows));
+    },
+    (error) => {
+      console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.LIST, path)));
+      onError(error);
+    }
+  );
 }
