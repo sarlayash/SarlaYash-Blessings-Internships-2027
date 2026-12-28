@@ -1,15 +1,11 @@
 import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
 import { ResolvedOffer } from '../types';
-import { triggerFileDownload } from './defaults';
+import { OFFICIAL_WHATSAPP_GROUP_URL, triggerFileDownload } from './defaults';
 import { buildVerificationUrl, createQrMatrix } from './verification';
 
-const resolvedBase =
-  typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
-    ? import.meta.env.BASE_URL
-    : '/';
-export const OFFICIAL_BANNER_URL = `${resolvedBase}assets/aistudio/banner_offer_85a909aa.jpg`;
-export const APP_LOGO_URL = `${resolvedBase}app-logo.png`;
+import { APP_LOGO_URL, OFFICIAL_BANNER_URL } from './brand';
+export { APP_LOGO_URL, OFFICIAL_BANNER_URL };
 // Native banner dimensions: 1247 x 333 (aspect ratio 3.7447:1)
 const BANNER_ASPECT_RATIO = 1247 / 333;
 
@@ -432,8 +428,31 @@ export function buildOfferPdfDoc(
   }
 
   // --- CLOSING ---
-  writeWrapped(offer.closingParagraph, marginX, contentWidth, 8.05, 3.55, 'normal', inkPrimary);
-  y += 4.5;
+  writeWrapped(offer.closingParagraph, marginX, contentWidth, 7.9, 3.4, 'normal', inkPrimary);
+  y += 2.6;
+
+  // --- OFFICIAL WHATSAPP COHORT GROUP BAR (CLICKABLE LINK) ---
+  ensureSpace(9);
+  const waBoxH = 7.4;
+  pdf.setFillColor(240, 253, 244); // #F0FDF4
+  pdf.setDrawColor(187, 247, 208); // #BBF7D0
+  pdf.setLineWidth(0.28);
+  pdf.roundedRect(marginX, y, contentWidth, waBoxH, 1.2, 1.2, 'FD');
+
+  pdf.setFont(headingFont, 'bold');
+  pdf.setFontSize(7.4);
+  pdf.setTextColor(20, 83, 45); // #14532D
+  pdf.text('Official WhatsApp Cohort Group (Tap to Join):', marginX + 3, y + 4.8);
+
+  const waUrlDisplay = 'chat.whatsapp.com/EOwY4saMGcyJ92J3PyrgKX';
+  pdf.setFont('courier', 'bold');
+  pdf.setFontSize(7.0);
+  pdf.setTextColor(21, 128, 61); // #15803D
+  pdf.text(waUrlDisplay, pageWidth - marginX - 3, y + 4.8, { align: 'right' });
+
+  // Make the entire green bar clickable inside PDF viewers
+  pdf.link(marginX, y, contentWidth, waBoxH, { url: OFFICIAL_WHATSAPP_GROUP_URL });
+  y += waBoxH + 3.6;
 
   // --- SIGNATURE BLOCK + VECTOR QR VERIFICATION ---
   ensureSpace(28);

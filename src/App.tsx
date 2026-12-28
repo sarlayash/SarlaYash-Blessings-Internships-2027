@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   AlertTriangle,
@@ -17,23 +17,48 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { ActivityView } from './components/ActivityView';
 import { AuthGate } from './components/AuthGate';
-import { BulkAddModal } from './components/BulkAddModal';
-import { BulletinBoardView } from './components/BulletinBoardView';
-import { BuilderView } from './components/BuilderView';
 import { ConfirmModal } from './components/ConfirmModal';
-import { DispatchView } from './components/DispatchView';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { InternDetailDrawer } from './components/InternDetailDrawer';
-import { IntroVideoModal } from './components/IntroVideoModal';
-import { InternsView } from './components/InternsView';
-import { LearnerPortalView } from './components/LearnerPortalView';
-import { NotificationsView } from './components/NotificationsView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
-import { SecurityView } from './components/SecurityView';
-import { VerifyView } from './components/VerifyView';
+
+const ActivityView = lazy(() =>
+  import('./components/ActivityView').then((m) => ({ default: m.ActivityView }))
+);
+const BulkAddModal = lazy(() =>
+  import('./components/BulkAddModal').then((m) => ({ default: m.BulkAddModal }))
+);
+const BulletinBoardView = lazy(() =>
+  import('./components/BulletinBoardView').then((m) => ({ default: m.BulletinBoardView }))
+);
+const BuilderView = lazy(() =>
+  import('./components/BuilderView').then((m) => ({ default: m.BuilderView }))
+);
+const DispatchView = lazy(() =>
+  import('./components/DispatchView').then((m) => ({ default: m.DispatchView }))
+);
+const InternDetailDrawer = lazy(() =>
+  import('./components/InternDetailDrawer').then((m) => ({ default: m.InternDetailDrawer }))
+);
+const InternsView = lazy(() =>
+  import('./components/InternsView').then((m) => ({ default: m.InternsView }))
+);
+const IntroVideoModal = lazy(() =>
+  import('./components/IntroVideoModal').then((m) => ({ default: m.IntroVideoModal }))
+);
+const LearnerPortalView = lazy(() =>
+  import('./components/LearnerPortalView').then((m) => ({ default: m.LearnerPortalView }))
+);
+const NotificationsView = lazy(() =>
+  import('./components/NotificationsView').then((m) => ({ default: m.NotificationsView }))
+);
+const SecurityView = lazy(() =>
+  import('./components/SecurityView').then((m) => ({ default: m.SecurityView }))
+);
+const VerifyView = lazy(() =>
+  import('./components/VerifyView').then((m) => ({ default: m.VerifyView }))
+);
 import {
   createDefaultTemplate,
   formatOfferRef,
@@ -81,12 +106,7 @@ import {
   upsertLocalBulletin,
   upsertLocalSharedOffer,
 } from './lib/localCache';
-import {
-  APP_LOGO_URL,
-  downloadBulkOfferZip,
-  downloadOfferPdf,
-  OFFICIAL_BANNER_URL,
-} from './lib/pdfGenerator';
+import { APP_LOGO_URL, OFFICIAL_BANNER_URL } from './lib/brand';
 import {
   addInternsBatch,
   blockUserEmail,
@@ -1037,6 +1057,7 @@ export default function App() {
   const handleDownloadPdf = async (intern: InternRecord) => {
     try {
       const resolved = resolveOfferForIntern(template, intern);
+      const { downloadOfferPdf } = await import('./lib/pdfGenerator');
       await downloadOfferPdf(resolved);
       pushToast(`Downloaded PDF for ${intern.name}`, 'success');
       if (!user || !intern.id) return;
@@ -1083,6 +1104,7 @@ export default function App() {
     if (list.length === 0) return;
     try {
       const resolvedList = list.map((intern) => resolveOfferForIntern(template, intern));
+      const { downloadBulkOfferZip } = await import('./lib/pdfGenerator');
       const zipName = await downloadBulkOfferZip(resolvedList, template.companyName);
       pushToast(`Exported ${zipName}`, 'success');
       if (!user) return;
@@ -1237,7 +1259,7 @@ export default function App() {
       const merged = { ...target, ...updates, updatedAt: Date.now() };
       if (updates.email && updates.email.toLowerCase() !== target.email.toLowerCase()) {
         removeLocalSharedOffer(target.email);
-        deleteSharedOffer(target.email).catch(() => {});
+        deleteSharedOffer(target.email, target.offerRef).catch(() => {});
       }
       mirrorOfferForLearner(user.uid, merged, template, {
         type: 'offer_updated',
@@ -1314,7 +1336,7 @@ export default function App() {
       }
       deleteTargets.forEach((target) => {
         removeLocalSharedOffer(target.email);
-        deleteSharedOffer(target.email).catch(() => {});
+        deleteSharedOffer(target.email, target.offerRef).catch(() => {});
       });
       setSharedOffersMap((prev) => {
         const next = { ...prev };
@@ -1707,6 +1729,7 @@ export default function App() {
     const emailLower = user.email.trim().toLowerCase();
     try {
       const resolved = resolveOfferForIntern(offer.templateSnapshot, offer);
+      const { downloadOfferPdf } = await import('./lib/pdfGenerator');
       await downloadOfferPdf(resolved);
       const now = Date.now();
       const nextCount = (offer.downloadCount || 0) + 1;
@@ -2056,13 +2079,15 @@ export default function App() {
   if (verifyRoute.active) {
     return (
       <ErrorBoundary>
-        <VerifyView
-          initialToken={verifyRoute.token}
-          onBack={() => {
-            window.history.replaceState(null, '', window.location.pathname + window.location.search);
-            setVerifyRoute({ active: false, token: '' });
-          }}
-        />
+        <Suspense fallback={<div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center text-[13.5px] text-[#64748B]">Loading verification…</div>}>
+          <VerifyView
+            initialToken={verifyRoute.token}
+            onBack={() => {
+              window.history.replaceState(null, '', window.location.pathname + window.location.search);
+              setVerifyRoute({ active: false, token: '' });
+            }}
+          />
+        </Suspense>
         <OfflineIndicator />
       </ErrorBoundary>
     );
@@ -2071,14 +2096,16 @@ export default function App() {
   if (introRoute) {
     return (
       <ErrorBoundary>
-        <IntroVideoModal
-          open
-          standalone
-          onClose={() => {
-            window.history.replaceState(null, '', window.location.pathname + window.location.search);
-            setIntroRoute(false);
-          }}
-        />
+        <Suspense fallback={<div className="min-h-screen bg-[#08080A] flex items-center justify-center text-[13.5px] text-[#CBD5E1]">Loading video…</div>}>
+          <IntroVideoModal
+            open
+            standalone
+            onClose={() => {
+              window.history.replaceState(null, '', window.location.pathname + window.location.search);
+              setIntroRoute(false);
+            }}
+          />
+        </Suspense>
         <OfflineIndicator />
       </ErrorBoundary>
     );
@@ -2107,10 +2134,14 @@ export default function App() {
           error={authError}
           onOpenIntroVideo={() => setIntroVideoOpen(true)}
         />
-        <IntroVideoModal
-          open={introVideoOpen}
-          onClose={() => setIntroVideoOpen(false)}
-        />
+        {introVideoOpen && (
+          <Suspense fallback={null}>
+            <IntroVideoModal
+              open={introVideoOpen}
+              onClose={() => setIntroVideoOpen(false)}
+            />
+          </Suspense>
+        )}
         <DeviceModePicker />
         <OfflineIndicator />
       </ErrorBoundary>
@@ -2121,31 +2152,37 @@ export default function App() {
   if (role === 'learner') {
     return (
       <ErrorBoundary>
-        <LearnerPortalView
-          user={user}
-          offer={learnerOffer}
-          notifications={learnerNotifications}
-          bulletins={learnerBulletins}
-          readBulletinIds={readBulletinIds}
-          loading={learnerLoading}
-          blockedRecord={learnerBlocked}
-          onSignOut={handleSignOut}
-          onDownloadPdf={handleLearnerDownloadPdf}
-          onAcknowledge={handleLearnerAcknowledge}
-          onAccept={handleLearnerAccept}
-          onSendQuestion={handleLearnerQuestion}
-          onMarkNotifRead={(id) => handleMarkNotifRead(id, false)}
-          onMarkAllNotifsRead={() =>
-            handleMarkAllNotifsRead(user.email || '', learnerNotifications, false)
-          }
-          onMarkBulletinRead={handleMarkBulletinRead}
-          onMarkAllBulletinsRead={handleMarkAllBulletinsRead}
-          onOpenIntroVideo={() => setIntroVideoOpen(true)}
-        />
-        <IntroVideoModal
-          open={introVideoOpen}
-          onClose={() => setIntroVideoOpen(false)}
-        />
+        <Suspense fallback={<div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center text-[13.5px] text-[#64748B]">Loading Learner Portal…</div>}>
+          <LearnerPortalView
+            user={user}
+            offer={learnerOffer}
+            notifications={learnerNotifications}
+            bulletins={learnerBulletins}
+            readBulletinIds={readBulletinIds}
+            loading={learnerLoading}
+            blockedRecord={learnerBlocked}
+            onSignOut={handleSignOut}
+            onDownloadPdf={handleLearnerDownloadPdf}
+            onAcknowledge={handleLearnerAcknowledge}
+            onAccept={handleLearnerAccept}
+            onSendQuestion={handleLearnerQuestion}
+            onMarkNotifRead={(id) => handleMarkNotifRead(id, false)}
+            onMarkAllNotifsRead={() =>
+              handleMarkAllNotifsRead(user.email || '', learnerNotifications, false)
+            }
+            onMarkBulletinRead={handleMarkBulletinRead}
+            onMarkAllBulletinsRead={handleMarkAllBulletinsRead}
+            onOpenIntroVideo={() => setIntroVideoOpen(true)}
+          />
+        </Suspense>
+        {introVideoOpen && (
+          <Suspense fallback={null}>
+            <IntroVideoModal
+              open={introVideoOpen}
+              onClose={() => setIntroVideoOpen(false)}
+            />
+          </Suspense>
+        )}
         <DeviceModePicker />
         <OfflineIndicator />
         <div
@@ -2500,6 +2537,15 @@ export default function App() {
 
             <p className="text-[13.5px] text-[#64748B] mb-5">{viewTitles[view].subtitle}</p>
 
+            <Suspense
+              fallback={
+                <div className="bg-white border border-[#E2E8F0] rounded-lg p-8 space-y-3">
+                  <div className="h-5 w-40 bg-[#F1F5F9] rounded animate-pulse" />
+                  <div className="h-12 bg-[#F1F5F9] rounded animate-pulse" />
+                  <div className="h-12 bg-[#F1F5F9] rounded animate-pulse" />
+                </div>
+              }
+            >
             {view === 'interns' && (
               <InternsView
                 interns={displayedInterns}
@@ -2601,6 +2647,7 @@ export default function App() {
             {view === 'activity' && (
               <ActivityView entries={activity} loading={dataLoading} />
             )}
+            </Suspense>
           </main>
         </div>
 
@@ -2642,33 +2689,37 @@ export default function App() {
         </nav>
         )}
 
-        {/* Modals & Drawers */}
-        <BulkAddModal
-          open={bulkModalOpen}
-          existingInterns={displayedInterns}
-          onClose={() => setBulkModalOpen(false)}
-          onImport={handleBulkImport}
-        />
+        {/* Modals & Drawers (loaded on demand) */}
+        {bulkModalOpen && (
+          <Suspense fallback={null}>
+            <BulkAddModal
+              open={bulkModalOpen}
+              existingInterns={displayedInterns}
+              onClose={() => setBulkModalOpen(false)}
+              onImport={handleBulkImport}
+            />
+          </Suspense>
+        )}
 
-        <InternDetailDrawer
-          intern={activeIntern}
-          template={template}
-          isBlocked={
-            activeIntern
-              ? Boolean(
-                  activeIntern.revoked ||
-                    blockedEmailsSet.has(activeIntern.email.trim().toLowerCase())
-                )
-              : false
-          }
-          onClose={() => setActiveInternId(null)}
-          onDownloadPdf={handleDownloadPdf}
-          onMarkSent={handleMarkSent}
-          onSaveOverrides={handleSaveOverrides}
-          onRequestDelete={(intern) => setDeleteTargets([intern])}
-          onToggleBlock={handleToggleBlockIntern}
-          onEmailAction={handleEmailAction}
-        />
+        {activeIntern && (
+          <Suspense fallback={null}>
+            <InternDetailDrawer
+              intern={activeIntern}
+              template={template}
+              isBlocked={Boolean(
+                activeIntern.revoked ||
+                  blockedEmailsSet.has(activeIntern.email.trim().toLowerCase())
+              )}
+              onClose={() => setActiveInternId(null)}
+              onDownloadPdf={handleDownloadPdf}
+              onMarkSent={handleMarkSent}
+              onSaveOverrides={handleSaveOverrides}
+              onRequestDelete={(intern) => setDeleteTargets([intern])}
+              onToggleBlock={handleToggleBlockIntern}
+              onEmailAction={handleEmailAction}
+            />
+          </Suspense>
+        )}
 
         <ConfirmModal
           open={deleteTargets.length > 0}
@@ -2691,10 +2742,14 @@ export default function App() {
           onCancel={() => setDeleteTargets([])}
         />
 
-        <IntroVideoModal
-          open={introVideoOpen}
-          onClose={() => setIntroVideoOpen(false)}
-        />
+        {introVideoOpen && (
+          <Suspense fallback={null}>
+            <IntroVideoModal
+              open={introVideoOpen}
+              onClose={() => setIntroVideoOpen(false)}
+            />
+          </Suspense>
+        )}
 
         <DeviceModePicker />
 

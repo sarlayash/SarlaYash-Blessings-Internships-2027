@@ -1,6 +1,6 @@
 {
   "name": "OfferDesk",
-  "description": "Admin workspace to sign in with Google, add interns by name and email, generate polished internship offer letter PDFs, and prepare emails for dispatch.",
+  "description": "SarlaYash Blessings Internships 2027 portal and admin studio with Google Sign-In, live revocation-aware QR offer verification, PDF/ZIP generation, WhatsApp cohort onboarding, Bulletin Board announcements, Mobile App & Laptop modes, and downloadable HD intro video.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

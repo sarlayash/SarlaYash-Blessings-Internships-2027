@@ -115,6 +115,9 @@ Programme Summary:
 
 Please review, acknowledge, and accept by {{deadline}}. For any questions, reply to namaste@sarlayash.com.
 
+Join the Official WhatsApp Cohort Group:
+https://chat.whatsapp.com/EOwY4saMGcyJ92J3PyrgKX?s=qt&p=a&iam=2
+
 Warm regards,
 {{signatoryName}}
 {{signatoryTitle}}
@@ -128,6 +131,9 @@ export const ADMIN_NOTIFICATION_EMAILS = [
   'kapilnarula27july@gmail.com',
   'namaste@sarlayash.com',
 ] as const;
+
+export const OFFICIAL_WHATSAPP_GROUP_URL =
+  'https://chat.whatsapp.com/EOwY4saMGcyJ92J3PyrgKX?s=qt&p=a&iam=2';
 
 export const TECHNICAL_DOMAINS = [
   'Programming & Web Development',
@@ -297,8 +303,29 @@ export function resolveOfferForIntern(
     signatoryName: template.signatoryName,
     signatoryTitle: template.signatoryTitle,
     emailSubject: interpolate(template.emailSubjectTemplate, vars),
-    emailBody: interpolate(template.emailBodyTemplate, vars),
+    emailBody: ensureWhatsAppInEmailBody(interpolate(template.emailBodyTemplate, vars)),
   };
+}
+
+export function ensureWhatsAppInEmailBody(body: string): string {
+  const clean = (body || '').trim();
+  if (!clean) {
+    return `Join the Official WhatsApp Cohort Group:\n${OFFICIAL_WHATSAPP_GROUP_URL}`;
+  }
+  if (clean.includes('chat.whatsapp.com/EOwY4saMGcyJ92J3PyrgKX')) {
+    return clean;
+  }
+  const signoffMatch = clean.match(/\n\s*(Warm regards,|Best regards,|Sincerely,|Regards,)/i);
+  const block = `\n\nJoin the Official WhatsApp Cohort Group:\n${OFFICIAL_WHATSAPP_GROUP_URL}`;
+  if (signoffMatch && signoffMatch.index !== undefined) {
+    return (
+      clean.slice(0, signoffMatch.index).trimEnd() +
+      block +
+      '\n\n' +
+      clean.slice(signoffMatch.index).trimStart()
+    );
+  }
+  return `${clean}${block}`;
 }
 
 export function buildMailtoHref(offer: ResolvedOffer): string {

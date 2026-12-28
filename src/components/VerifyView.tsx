@@ -1,14 +1,17 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Ban,
   CheckCircle2,
+  Loader2,
   Mail,
   QrCode,
   Search,
   ShieldCheck,
 } from 'lucide-react';
-import { APP_LOGO_URL, OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
+import { APP_LOGO_URL, OFFICIAL_BANNER_URL } from '../lib/brand';
+import { lookupOfferRegistry, OfferRegistryRecord } from '../lib/storage';
 import { verifyOfferToken } from '../lib/verification';
 
 interface VerifyViewProps {
@@ -16,28 +19,83 @@ interface VerifyViewProps {
   onBack: () => void;
 }
 
+type LiveRegistryState =
+  | { kind: 'idle' }
+  | { kind: 'checking' }
+  | { kind: 'verified'; record: OfferRegistryRecord }
+  | { kind: 'revoked'; record: OfferRegistryRecord }
+  | { kind: 'mismatch'; record: OfferRegistryRecord }
+  | { kind: 'not_found' }
+  | { kind: 'unavailable' };
+
 export const VerifyView: React.FC<VerifyViewProps> = ({ initialToken, onBack }) => {
   const [input, setInput] = useState(initialToken);
   const [activeToken, setActiveToken] = useState(initialToken);
+  const [liveState, setLiveState] = useState<LiveRegistryState>({ kind: 'idle' });
 
   const result = useMemo(
     () => (activeToken ? verifyOfferToken(activeToken) : null),
     [activeToken]
   );
 
+  // Check live Firestore registry for issuance & revocation status whenever checksum passes
+  useEffect(() => {
+    if (!result || result.status !== 'valid') {
+      setLiveState({ kind: 'idle' });
+      return;
+    }
+    let cancelled = false;
+    setLiveState({ kind: 'checking' });
+
+    lookupOfferRegistry(result.payload.r).then((lookup) => {
+      if (cancelled) return;
+      if (lookup.state === 'unavailable') {
+        setLiveState({ kind: 'unavailable' });
+        return;
+      }
+      if (lookup.state === 'not_found') {
+        setLiveState({ kind: 'not_found' });
+        return;
+      }
+      const rec = lookup.record;
+      if (rec.status === 'revoked') {
+        setLiveState({ kind: 'revoked', record: rec });
+      } else if (rec.code && rec.code !== result.payload.c) {
+        setLiveState({ kind: 'mismatch', record: rec });
+      } else {
+        setLiveState({ kind: 'verified', record: rec });
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [result]);
+
   const handleCheck = (e: React.FormEvent) => {
     e.preventDefault();
-    setActiveToken(input.trim());
-    if (input.trim()) {
-      window.history.replaceState(null, '', `${window.location.pathname}#verify=${encodeURIComponent(input.trim().includes('#verify=') ? input.trim().split('#verify=')[1] : input.trim())}`);
+    const cleaned = input.trim();
+    setActiveToken(cleaned);
+    if (cleaned) {
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}#verify=${encodeURIComponent(
+          cleaned.includes('#verify=') ? cleaned.split('#verify=')[1] : cleaned
+        )}`
+      );
     }
   };
+
+  const isRevoked = liveState.kind === 'revoked';
+  const isMismatch = liveState.kind === 'mismatch';
+  const isLiveVerified = liveState.kind === 'verified';
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
       {/* Top Bar */}
-      <header className="h-16 px-5 lg:px-12 border-b border-[#E2E8F0] bg-white flex items-center justify-between gap-4 sticky top-0 z-20">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="h-16 px-4 lg:px-12 border-b border-[#E2E8F0] bg-white flex items-center justify-between gap-3 sticky top-0 z-20">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={onBack}
@@ -52,7 +110,7 @@ export const VerifyView: React.FC<VerifyViewProps> = ({ initialToken, onBack }) 
             alt="SarlaYash OfferDesk logo"
             className="w-7 h-7 rounded-md bg-black object-contain shrink-0 border border-[#CBD5E1]/70"
           />
-          <span className="text-[16px] font-bold tracking-tight text-[#0F172A] font-display truncate">
+          <span className="text-[15.5px] font-bold tracking-tight text-[#0F172A] font-display truncate">
             OfferDesk Verification
           </span>
         </div>
@@ -78,41 +136,98 @@ export const VerifyView: React.FC<VerifyViewProps> = ({ initialToken, onBack }) 
         </div>
       </section>
 
-      <main className="flex-1 max-w-[780px] w-full mx-auto px-5 py-10 space-y-6">
+      <main className="flex-1 max-w-[780px] w-full mx-auto px-4 sm:px-5 py-8 sm:py-10 space-y-6">
         <div className="text-center space-y-1.5">
           <div className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#0F172A]">
             <ShieldCheck className="w-4 h-4 text-[#15803D]" />
             SarlaYash Blessings Internships 2027
           </div>
-          <h1 className="text-[26px] sm:text-[30px] font-bold tracking-tight text-[#0F172A]">
+          <h1 className="text-[24px] sm:text-[30px] font-bold tracking-tight text-[#0F172A]">
             Offer Letter Verification
           </h1>
-          <p className="text-[14px] text-[#64748B] max-w-lg mx-auto">
-            Confirm the details and integrity checksum encoded in a SarlaYash offer letter QR code.
+          <p className="text-[13.5px] sm:text-[14px] text-[#64748B] max-w-lg mx-auto">
+            Verify both the QR integrity checksum and live issuance / revocation status against the official SarlaYash registry.
           </p>
         </div>
 
         {/* Result Card */}
         {result && result.status === 'valid' && (
-          <section className="bg-white border border-[#BBF7D0] rounded-lg overflow-hidden shadow-sm">
-            <div className="bg-[#F0FDF4] border-b border-[#BBF7D0] px-6 py-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <CheckCircle2 className="w-6 h-6 text-[#15803D] shrink-0" />
-                <div>
-                  <h2 className="text-[16px] font-bold text-[#14532D]">
-                    Offer Record Checksum Valid
+          <section
+            className={`bg-white rounded-lg overflow-hidden shadow-sm border ${
+              isRevoked || isMismatch
+                ? 'border-[#FECACA]'
+                : isLiveVerified
+                ? 'border-[#86EFAC]'
+                : 'border-[#BBF7D0]'
+            }`}
+          >
+            <div
+              className={`px-5 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 border-b ${
+                isRevoked || isMismatch
+                  ? 'bg-[#FEF2F2] border-[#FECACA]'
+                  : isLiveVerified
+                  ? 'bg-[#F0FDF4] border-[#86EFAC]'
+                  : 'bg-[#F0FDF4] border-[#BBF7D0]'
+              }`}
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                {liveState.kind === 'checking' ? (
+                  <Loader2 className="w-6 h-6 text-[#15803D] animate-spin shrink-0 mt-0.5" />
+                ) : isRevoked ? (
+                  <Ban className="w-6 h-6 text-[#B91C1C] shrink-0 mt-0.5" />
+                ) : isMismatch ? (
+                  <AlertTriangle className="w-6 h-6 text-[#B91C1C] shrink-0 mt-0.5" />
+                ) : (
+                  <CheckCircle2 className="w-6 h-6 text-[#15803D] shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0">
+                  <h2
+                    className={`text-[16px] font-bold ${
+                      isRevoked || isMismatch ? 'text-[#991B1B]' : 'text-[#14532D]'
+                    }`}
+                  >
+                    {liveState.kind === 'checking'
+                      ? 'Checking Live Registry…'
+                      : isRevoked
+                      ? 'Offer Revoked / Withdrawn'
+                      : isMismatch
+                      ? 'Registry Mismatch — Possible Alteration'
+                      : isLiveVerified
+                      ? 'Verified Active Offer'
+                      : 'QR Checksum Valid'}
                   </h2>
-                  <p className="text-[12.5px] text-[#166534]">
-                    QR payload matches its original integrity code without modification.
+                  <p
+                    className={`text-[12.5px] ${
+                      isRevoked || isMismatch ? 'text-[#7F1D1D]' : 'text-[#166534]'
+                    }`}
+                  >
+                    {liveState.kind === 'checking'
+                      ? 'QR checksum passed. Confirming live status with SarlaYash registry…'
+                      : isRevoked
+                      ? liveState.record.revokedReason ||
+                        'This offer letter has been revoked by the administrator and is no longer valid.'
+                      : isMismatch
+                      ? 'This QR payload does not match the official offer code stored in the live SarlaYash registry.'
+                      : isLiveVerified
+                      ? 'Both QR integrity checksum and live SarlaYash registry confirm this offer is active.'
+                      : liveState.kind === 'not_found'
+                      ? 'QR checksum is intact, but this reference was not found in the live registry. Confirm by email before relying on it.'
+                      : 'QR checksum matches its integrity code. Live registry check is temporarily offline.'}
                   </p>
                 </div>
               </div>
-              <span className="font-mono text-[12.5px] font-semibold text-[#14532D] bg-white border border-[#BBF7D0] px-3 py-1 rounded">
+              <span
+                className={`font-mono text-[12.5px] font-semibold bg-white px-3 py-1 rounded border ${
+                  isRevoked || isMismatch
+                    ? 'text-[#991B1B] border-[#FECACA]'
+                    : 'text-[#14532D] border-[#BBF7D0]'
+                }`}
+              >
                 {result.payload.c}
               </span>
             </div>
 
-            <div className="p-6 grid sm:grid-cols-2 gap-x-8 gap-y-4 text-[13.5px]">
+            <div className="p-5 sm:p-6 grid sm:grid-cols-2 gap-x-8 gap-y-4 text-[13.5px]">
               <div>
                 <div className="text-[11.5px] text-[#64748B] font-medium">Recipient Name</div>
                 <div className="font-semibold text-[#0F172A] mt-0.5">{result.payload.n}</div>
@@ -153,10 +268,12 @@ export const VerifyView: React.FC<VerifyViewProps> = ({ initialToken, onBack }) 
               </div>
             </div>
 
-            <div className="bg-[#F8FAFC] border-t border-[#E2E8F0] px-6 py-3.5 text-[12px] text-[#475569] leading-relaxed">
-              This page checks the integrity of the data encoded inside the scanned QR code. For official third-party background confirmation, email{' '}
+            <div className="bg-[#F8FAFC] border-t border-[#E2E8F0] px-5 sm:px-6 py-3.5 text-[12px] text-[#475569] leading-relaxed">
+              For official third-party background confirmation, email{' '}
               <a
-                href={`mailto:namaste@sarlayash.com?subject=${encodeURIComponent(`Verify Offer ${result.payload.r} (${result.payload.c})`)}`}
+                href={`mailto:namaste@sarlayash.com?subject=${encodeURIComponent(
+                  `Verify Offer ${result.payload.r} (${result.payload.c})`
+                )}`}
                 className="font-medium text-[#1E3A8A] hover:underline"
               >
                 namaste@sarlayash.com
@@ -171,18 +288,16 @@ export const VerifyView: React.FC<VerifyViewProps> = ({ initialToken, onBack }) 
             role="alert"
             className="bg-white border border-[#FECACA] rounded-lg overflow-hidden shadow-sm"
           >
-            <div className="bg-[#FEF2F2] border-b border-[#FECACA] px-6 py-4 flex items-start gap-3">
+            <div className="bg-[#FEF2F2] border-b border-[#FECACA] px-5 sm:px-6 py-4 flex items-start gap-3">
               <AlertTriangle className="w-6 h-6 text-[#B91C1C] shrink-0 mt-0.5" />
               <div>
-                <h2 className="text-[16px] font-bold text-[#991B1B]">
-                  Verification Failed
-                </h2>
+                <h2 className="text-[16px] font-bold text-[#991B1B]">Verification Failed</h2>
                 <p className="text-[13px] text-[#7F1D1D] mt-0.5 leading-relaxed">
                   {result.reason}
                 </p>
               </div>
             </div>
-            <div className="px-6 py-4 text-[13px] text-[#475569] leading-relaxed">
+            <div className="px-5 sm:px-6 py-4 text-[13px] text-[#475569] leading-relaxed">
               If you believe this is a mistake, contact{' '}
               <a
                 href="mailto:namaste@sarlayash.com?subject=Offer%20Verification%20Inquiry"

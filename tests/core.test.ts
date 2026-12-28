@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import {
+  OFFICIAL_WHATSAPP_GROUP_URL,
+  createDefaultTemplate,
+  ensureWhatsAppInEmailBody,
+  parseBulkInterns,
+  resolveOfferForIntern,
+} from '../src/lib/defaults';
+import { buildOfferPdfDoc } from '../src/lib/pdfGenerator';
+import {
+  buildVerificationUrl,
+  createQrMatrix,
+  verifyOfferToken,
+} from '../src/lib/verification';
+import type { InternRecord } from '../src/types';
+
+const SAMPLE_INTERN: InternRecord = {
+  id: 'test-intern-1',
+  name: 'Aarav Sharma',
+  email: 'aarav.sharma@example.com',
+  offerRef: 'SY-2027-001',
+  status: 'ready',
+  issueDate: '2026-12-28',
+  roleOverride: 'Generative AI Intern',
+  departmentOverride: 'AI & Engineering',
+  durationOverride: '60 Days',
+  startDateOverride: '2027-01-05',
+  downloadCount: 0,
+  createdAt: 1700000000000,
+  updatedAt: 1700000000000,
+};
+
+test('WhatsApp group link is injected cleanly into legacy and default email templates', () => {
+  assert.ok(OFFICIAL_WHATSAPP_GROUP_URL.startsWith('https://chat.whatsapp.com/'));
+
+  const withSignOff = 'Dear Aarav,\n\nWelcome to the cohort.\n\nWarm regards,\nKapil';
+  const updatedWithSignOff = ensureWhatsAppInEmailBody(withSignOff);
+  assert.ok(updatedWithSignOff.includes(OFFICIAL_WHATSAPP_GROUP_URL));
+  assert.ok(
+    updatedWithSignOff.indexOf(OFFICIAL_WHATSAPP_GROUP_URL) <
+      updatedWithSignOff.indexOf('Warm regards,'),
+    'WhatsApp link should appear before sign-off'
+  );
+
+  // Calling twice must not duplicate the link
+  assert.equal(ensureWhatsAppInEmailBody(updatedWithSignOff), updatedWithSignOff);
+
+  const withoutSignOff = 'Dear Aarav, please join us on 5 January.';
+  const updatedWithoutSignOff = ensureWhatsAppInEmailBody(withoutSignOff);
+  assert.ok(updatedWithoutSignOff.endsWith(OFFICIAL_WHATSAPP_GROUP_URL));
+
+  // Default template + legacy template without link both resolve with WhatsApp URL
+  const defaultTemplate = createDefaultTemplate('Kapil', 'kapilnarula27july@gmail.com');
+  assert.ok(defaultTemplate.emailBodyTemplate.includes(OFFICIAL_WHATSAPP_GROUP_URL));
+  const resolvedDefault = resolveOfferForIntern(defaultTemplate, SAMPLE_INTERN);
+  assert.ok(resolvedDefault.emailBody.includes(OFFICIAL_WHATSAPP_GROUP_URL));
+
+  const legacyTemplate = {
+    ...defaultTemplate,
+    emailBodyTemplate: 'Hello {{name}},\n\nPlease find your offer.\n\nBest regards,\nTeam',
+  };
+  const resolvedLegacy = resolveOfferForIntern(legacyTemplate, SAMPLE_INTERN);
+  assert.ok(resolvedLegacy.emailBody.includes(OFFICIAL_WHATSAPP_GROUP_URL));
+});
+
+test('QR verification URL validates cleanly, rejects tampering, and uses error correction level M', () => {
+  const template = createDefaultTemplate('Kapil', 'kapilnarula27july@gmail.com');
+  const resolved = resolveOfferForIntern(template, SAMPLE_INTERN);
+  const { url, token, payload } = buildVerificationUrl(resolved);
+
+  assert.ok(url.includes('#verify=') || url.includes('?verify=') || url.includes('verify='));
+  assert.equal(payload.r, SAMPLE_INTERN.offerRef);
+
+  const verified = verifyOfferToken(url);
+  assert.equal(verified.status, 'valid');
+  if (verified.status === 'valid') {
+    assert.equal(verified.payload.r, SAMPLE_INTERN.offerRef);
+    assert.equal(verified.payload.c, payload.c);
+  }
+
+  // Tampering with the token must fail integrity verification
+  const tamperedToken = `${token.slice(0, -3)}XYZ`;
+  const tampered = verifyOfferToken(tamperedToken);
+  assert.equal(tampered.status, 'invalid');
+
+  // Confirm QR matrix generates valid square modules and source uses level M
+  const qr = createQrMatrix(url);
+  assert.ok(qr.size >= 21);
+  assert.equal(typeof qr.isDark(0, 0), 'boolean');
+  assert.equal(qr.isDark(0, 0), true, 'Top-left finder corner must be dark');
+
+  const verificationSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/lib/verification.ts'),
+    'utf8'
+  );
+  assert.match(verificationSource, /errorCorrectionLevel:\s*'M'/);
+});
+
+test('parseBulkInterns handles headers, valid entries, duplicates, and invalid emails', () => {
+  const raw = [
+    'Name, Email, Role',
+    'Priya Verma, priya@example.com, Web Developer',
+    'Rohan Gupta, rohan@example.com, Data Analyst',
+    'Duplicate Priya, priya@example.com, AI Intern',
+    'Existing User, existing@example.com, Security Intern',
+    'Bad Email, not-an-email, Intern',
+  ].join('\n');
+
+  const existing = new Set(['existing@example.com']);
+  const parsed = parseBulkInterns(raw, existing);
+
+  const byEmail = new Map(parsed.map((p) => [p.email.toLowerCase(), p]));
+  assert.equal(byEmail.get('rohan@example.com')?.valid, true);
+  assert.equal(byEmail.get('rohan@example.com')?.duplicate, false);
+  assert.equal(parsed.filter((p) => p.duplicate).length, 2);
+  assert.equal(byEmail.get('existing@example.com')?.duplicate, true);
+  assert.equal(byEmail.get('not-an-email')?.valid, false);
+  assert.equal(parsed.filter((p) => p.valid && !p.duplicate).length, 2);
+});
+
+test('Offer PDF fits on exactly 1 A4 page and embeds clickable WhatsApp cohort link', () => {
+  const template = createDefaultTemplate('Kapil', 'kapilnarula27july@gmail.com');
+  const resolved = resolveOfferForIntern(template, SAMPLE_INTERN);
+  const pdf = buildOfferPdfDoc(resolved, null);
+
+  assert.equal(pdf.getNumberOfPages(), 1, 'Offer PDF must fit on a single A4 page');
+
+  const rawPdf = pdf.output();
+  assert.ok(
+    rawPdf.includes(OFFICIAL_WHATSAPP_GROUP_URL),
+    'Generated PDF must include the clickable WhatsApp cohort link URI'
+  );
+});
+
+test('Firestore rules are unified, hardened, and synced with RECOMMENDED_FIRESTORE_RULES', () => {
+  const rulesPath = path.resolve(process.cwd(), 'firestore.rules');
+  const rules = fs.readFileSync(rulesPath, 'utf8');
+
+  const databaseBlocks = rules.match(/match\s+\/databases\/\{database\}\/documents/g) || [];
+  assert.equal(databaseBlocks.length, 1, 'Expected exactly one match /databases/{database}/documents block');
+
+  // Ensure offer_registry public get-only and admin-only list/write
+  assert.match(rules, /match\s+\/offer_registry\/\{offerRef\}/);
+  assert.match(rules, /allow\s+get:\s*if\s+true;/);
+  assert.match(rules, /allow\s+list:\s*if\s+isFixedAdmin\(\);/);
+
+  // Ensure legacy sensitive collections are locked down
+  assert.match(rules, /match\s+\/email_audit\/\{emailId\}[\s\S]*?allow\s+read,\s*write:\s*if\s+isFixedAdmin\(\);/);
+  assert.match(rules, /match\s+\/day2_responses\/\{responseId\}[\s\S]*?allow\s+read:\s*if\s+isFixedAdmin\(\);/);
+
+  // Ensure final default deny exists
+  assert.match(rules, /match\s+\/\{document=\*\*\}\s*\{\s*allow\s+read,\s*write:\s*if\s+false;\s*\}/);
+
+  // Confirm src/lib/firebase.ts RECOMMENDED_FIRESTORE_RULES matches firestore.rules
+  const firebaseSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/lib/firebase.ts'),
+    'utf8'
+  );
+  const match = firebaseSource.match(/export const RECOMMENDED_FIRESTORE_RULES = `([\s\S]*?)`;/);
+  assert.ok(match, 'Could not find RECOMMENDED_FIRESTORE_RULES template literal in src/lib/firebase.ts');
+  const adminEmailMatch = firebaseSource.match(/export const ADMIN_EMAIL = '([^']+)';/);
+  assert.ok(adminEmailMatch, 'Could not find ADMIN_EMAIL in src/lib/firebase.ts');
+  const renderedRules = match[1].replaceAll('${ADMIN_EMAIL}', adminEmailMatch[1]);
+  const normalize = (s: string) =>
+    s
+      .replace(/\/\/[^\n]*/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  assert.equal(
+    normalize(renderedRules),
+    normalize(rules),
+    'RECOMMENDED_FIRESTORE_RULES in src/lib/firebase.ts must match firestore.rules'
+  );
+});

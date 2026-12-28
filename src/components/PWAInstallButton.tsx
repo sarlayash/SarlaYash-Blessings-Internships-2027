@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Download, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { APP_LOGO_URL } from '../lib/pdfGenerator';
+import { APP_LOGO_URL } from '../lib/brand';
 
 interface PWAInstallButtonProps {
   variant?: 'header' | 'banner' | 'sidebar';

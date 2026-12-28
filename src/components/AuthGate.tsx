@@ -9,13 +9,14 @@ import {
 } from 'lucide-react';
 import {
   createDefaultTemplate,
+  OFFICIAL_WHATSAPP_GROUP_URL,
   PROGRAM_FAQS,
   resolveOfferForIntern,
   TECHNICAL_DOMAINS,
 } from '../lib/defaults';
 import { DeviceModeToggle, useDeviceMode } from '../lib/deviceMode';
 import { ADMIN_EMAIL } from '../lib/firebase';
-import { APP_LOGO_URL, OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
+import { APP_LOGO_URL, OFFICIAL_BANNER_URL } from '../lib/brand';
 import { OfferLetterPreview } from './OfferLetterPreview';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -385,6 +386,15 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             >
               <Mail className="w-4 h-4" />
               namaste@sarlayash.com
+            </a>
+            <a
+              href={OFFICIAL_WHATSAPP_GROUP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-[13.5px] font-semibold text-white bg-[#15803D] rounded-md hover:bg-[#166534] transition-colors whitespace-nowrap"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              Join WhatsApp Group
             </a>
           </div>
         </section>

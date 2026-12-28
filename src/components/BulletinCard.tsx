@@ -3,7 +3,7 @@ import { ExternalLink, Pin } from 'lucide-react';
 import obsidianBanner from '../assets/images/bulletin_cohort_banner_1798445488436.jpg';
 import emeraldBanner from '../assets/images/bulletin_milestone_gold_1798445529678.jpg';
 import { formatShortDateTime } from '../lib/defaults';
-import { OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
+import { OFFICIAL_BANNER_URL } from '../lib/brand';
 import { BulletinBannerPreset, BulletinRecord, BulletinTone } from '../types';
 
 export const BULLETIN_PRESETS: Array<{

@@ -1,11 +1,10 @@
 rules_version = '2';
 
-// Unified, single-block Firestore security rules for project: sarlayash-mission-day-2
-// Fixes the duplicate `match /databases/{database}/documents` block and early default-deny.
+// Unified, hardened Firestore security rules for project: sarlayash-mission-day-2
 // Covers BOTH:
 //   1. OfferDesk (Admin: kapilnarula27july@gmail.com | Learners: verified non-blocked Google users)
-//   2. Existing Mission Day 2 collections (admins, ecosystem_metrics, internshipCertificates,
-//      day2_responses, mission_users, mission_assignments, email_audit, public_credentials)
+//   2. Live Revocation-Aware QR Registry (`offer_registry/{offerRef}`, public get-only, no listing)
+//   3. Preserved Mission Day 2 collections (hardened to stop cross-user scraping/tampering)
 //
 // Apply in Firebase Console -> Firestore Database -> Rules -> Paste -> Publish.
 service cloud.firestore {
@@ -98,6 +97,17 @@ service cloud.firestore {
     }
 
     // =========================================================
+    // OfferDesk: Live QR Verification Registry (Privacy-Safe)
+    // Public get-by-exact-offerRef ONLY (cannot enumerate/list).
+    // No full email or private notes stored; shows active/revoked status.
+    // =========================================================
+    match /offer_registry/{offerRef} {
+      allow get: if true;
+      allow list: if isFixedAdmin();
+      allow create, update, delete: if isFixedAdmin();
+    }
+
+    // =========================================================
     // OfferDesk: In-App Notifications (Admin + Individual Learners)
     // =========================================================
     match /notifications/{notifId} {
@@ -138,8 +148,6 @@ service cloud.firestore {
 
     // =========================================================
     // OfferDesk: Bulletin Board (Broadcast Announcements)
-    // Admin creates/edits/archives/deletes; all verified non-blocked
-    // learners read active announcements as live in-app notifications.
     // =========================================================
     match /bulletins/{bulletinId} {
       allow read: if isFixedAdmin()
@@ -162,52 +170,61 @@ service cloud.firestore {
     }
 
     // =========================================================
-    // Existing Mission Day 2 Collections (Preserved)
+    // Existing Mission Day 2 Collections (Hardened)
     // =========================================================
     match /admins/{adminId} {
-      allow read: if request.auth != null;
+      allow read: if isFixedAdmin() || (isSignedIn() && request.auth.uid == adminId);
       allow write: if false;
     }
 
     match /ecosystem_metrics/{docId} {
       allow read: if true;
       allow create: if true;
-      allow update: if true;
+      allow update: if request.resource.data.keys().size() <= 10;
       allow delete: if false;
     }
 
     match /internshipCertificates/{certificateId} {
+      allow get: if true;
+      allow list: if isFixedAdmin();
       allow create: if true;
-      allow read: if true;
-      allow update: if false;
-      allow delete: if false;
+      allow update, delete: if false;
     }
 
     match /day2_responses/{responseId} {
       allow create: if true;
-      allow read: if true;
-      allow update: if false;
-      allow delete: if false;
+      allow read: if isFixedAdmin();
+      allow update, delete: if false;
     }
 
     match /mission_users/{userId} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isFixedAdmin()
+        || (isSignedIn() && request.auth.uid == userId);
     }
 
     match /mission_assignments/{assignmentId} {
-      allow read, write: if request.auth != null;
+      allow read: if isFixedAdmin()
+        || (isSignedIn() && (
+          resource.data.get('userId', '') == request.auth.uid
+          || resource.data.get('email', '').lower() == request.auth.token.email.lower()
+        ));
+      allow create, update: if isFixedAdmin()
+        || (isSignedIn() && (
+          request.resource.data.get('userId', '') == request.auth.uid
+          || request.resource.data.get('email', '').lower() == request.auth.token.email.lower()
+        ));
+      allow delete: if isFixedAdmin();
     }
 
     match /email_audit/{emailId} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isFixedAdmin();
     }
 
     match /public_credentials/{credentialId} {
       allow get: if true;
       allow list: if false;
       allow create: if true;
-      allow update: if false;
-      allow delete: if false;
+      allow update, delete: if false;
     }
 
     // =========================================================

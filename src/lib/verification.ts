@@ -288,7 +288,8 @@ export interface QrMatrix {
 }
 
 export function createQrMatrix(value: string): QrMatrix {
-  const qr = QRCode.create(value, { errorCorrectionLevel: 'L' });
+  // Level 'M' (~15% error recovery) keeps printed and photographed offer QRs reliable
+  const qr = QRCode.create(value, { errorCorrectionLevel: 'M' });
   const size = qr.modules.size;
   return {
     size,

@@ -178,6 +178,12 @@ service cloud.firestore {
           && (!('learnerNote' in request.resource.data) || (request.resource.data.learnerNote is string && request.resource.data.learnerNote.size() <= 600)));
     }
 
+    match /offer_registry/{offerRef} {
+      allow get: if true;
+      allow list: if isFixedAdmin();
+      allow create, update, delete: if isFixedAdmin();
+    }
+
     match /notifications/{notifId} {
       allow create: if isFixedAdmin()
         || (isSignedIn()
@@ -235,49 +241,58 @@ service cloud.firestore {
     }
 
     match /admins/{adminId} {
-      allow read: if request.auth != null;
+      allow read: if isFixedAdmin() || (isSignedIn() && request.auth.uid == adminId);
       allow write: if false;
     }
 
     match /ecosystem_metrics/{docId} {
       allow read: if true;
       allow create: if true;
-      allow update: if true;
+      allow update: if request.resource.data.keys().size() <= 10;
       allow delete: if false;
     }
 
     match /internshipCertificates/{certificateId} {
+      allow get: if true;
+      allow list: if isFixedAdmin();
       allow create: if true;
-      allow read: if true;
-      allow update: if false;
-      allow delete: if false;
+      allow update, delete: if false;
     }
 
     match /day2_responses/{responseId} {
       allow create: if true;
-      allow read: if true;
-      allow update: if false;
-      allow delete: if false;
+      allow read: if isFixedAdmin();
+      allow update, delete: if false;
     }
 
     match /mission_users/{userId} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isFixedAdmin()
+        || (isSignedIn() && request.auth.uid == userId);
     }
 
     match /mission_assignments/{assignmentId} {
-      allow read, write: if request.auth != null;
+      allow read: if isFixedAdmin()
+        || (isSignedIn() && (
+          resource.data.get('userId', '') == request.auth.uid
+          || resource.data.get('email', '').lower() == request.auth.token.email.lower()
+        ));
+      allow create, update: if isFixedAdmin()
+        || (isSignedIn() && (
+          request.resource.data.get('userId', '') == request.auth.uid
+          || request.resource.data.get('email', '').lower() == request.auth.token.email.lower()
+        ));
+      allow delete: if isFixedAdmin();
     }
 
     match /email_audit/{emailId} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isFixedAdmin();
     }
 
     match /public_credentials/{credentialId} {
       allow get: if true;
       allow list: if false;
       allow create: if true;
-      allow update: if false;
-      allow delete: if false;
+      allow update, delete: if false;
     }
 
     match /{document=**} {

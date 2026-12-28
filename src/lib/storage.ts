@@ -29,8 +29,10 @@ import {
   createDefaultTemplate,
   formatOfferRef,
   getTodayIso,
+  resolveOfferForIntern,
   titleCaseName,
 } from './defaults';
+import { buildVerificationPayload } from './verification';
 import { ADMIN_EMAIL, db, formatFirestoreError, OperationType } from './firebase';
 
 const LOGO_STORAGE_PREFIX = 'offerdesk_logo_';
@@ -504,12 +506,80 @@ export async function logActivity(
 
 // --- Shared email-keyed offer docs (`offers/{emailLower}`) & real-time notifications ---
 
-function stripUndefined<T extends Record<string, unknown>>(obj: T): Partial<T> {
+function stripUndefined<T extends object>(obj: T): Partial<T> {
   const clean: Record<string, unknown> = {};
-  Object.keys(obj).forEach((k) => {
-    if (obj[k] !== undefined) clean[k] = obj[k];
+  Object.entries(obj).forEach(([k, v]) => {
+    if (v !== undefined) clean[k] = v;
   });
   return clean as Partial<T>;
+}
+
+export interface OfferRegistryRecord {
+  offerRef: string;
+  code: string;
+  status: 'active' | 'revoked';
+  revokedReason?: string;
+  recipientName: string;
+  maskedEmail: string;
+  role: string;
+  companyName: string;
+  issueDate: string;
+  startDate: string;
+  duration: string;
+  updatedAt: number;
+}
+
+function normalizeOfferRefKey(offerRef: string): string {
+  return (offerRef || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+}
+
+function offerRegistryDocRef(offerRef: string) {
+  return doc(db, 'offer_registry', normalizeOfferRefKey(offerRef));
+}
+
+function buildOfferRegistryEntry(
+  intern: InternRecord,
+  template: OfferTemplate,
+  updatedAt: number
+): OfferRegistryRecord | null {
+  const refKey = normalizeOfferRefKey(intern.offerRef);
+  if (!refKey) return null;
+  const resolved = resolveOfferForIntern(template, intern);
+  const payload = buildVerificationPayload(resolved);
+  return {
+    offerRef: refKey,
+    code: payload.c,
+    status: intern.revoked ? 'revoked' : 'active',
+    ...(intern.revoked && intern.revokedReason
+      ? { revokedReason: intern.revokedReason.trim().slice(0, 240) }
+      : {}),
+    recipientName: payload.n.slice(0, 120),
+    maskedEmail: payload.e.slice(0, 120),
+    role: payload.rl.slice(0, 140),
+    companyName: payload.o.slice(0, 140),
+    issueDate: payload.id.slice(0, 60),
+    startDate: payload.sd.slice(0, 60),
+    duration: payload.d.slice(0, 60),
+    updatedAt,
+  };
+}
+
+export async function lookupOfferRegistry(
+  offerRef: string
+): Promise<
+  | { state: 'found'; record: OfferRegistryRecord }
+  | { state: 'not_found' }
+  | { state: 'unavailable' }
+> {
+  const refKey = normalizeOfferRefKey(offerRef);
+  if (!refKey) return { state: 'not_found' };
+  try {
+    const snap = await getDoc(offerRegistryDocRef(refKey));
+    if (!snap.exists()) return { state: 'not_found' };
+    return { state: 'found', record: snap.data() as OfferRegistryRecord };
+  } catch {
+    return { state: 'unavailable' };
+  }
 }
 
 function sharedOfferDocRef(email: string) {
@@ -527,15 +597,23 @@ export async function publishSharedOffer(
 ): Promise<void> {
   const emailLower = intern.email.trim().toLowerCase();
   const path = `offers/${emailLower}`;
+  const now = Date.now();
   try {
     const payload = stripUndefined({
       ...intern,
       email: emailLower,
       adminUid,
       templateSnapshot: sanitizeTemplateForFirestore(template),
-      updatedAt: Date.now(),
+      updatedAt: now,
     });
     await setDoc(sharedOfferDocRef(emailLower), payload, { merge: true });
+    // Mirror privacy-safe verification record so QR scans check live revocation status
+    const regEntry = buildOfferRegistryEntry(intern, template, now);
+    if (regEntry) {
+      await setDoc(offerRegistryDocRef(regEntry.offerRef), stripUndefined(regEntry), {
+        merge: true,
+      }).catch(() => {});
+    }
   } catch (error) {
     console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.WRITE, path)));
     throw error;
@@ -550,9 +628,9 @@ export async function syncSharedOffersBatch(
   if (interns.length === 0) return;
   const safeTemplate = sanitizeTemplateForFirestore(template);
   const now = Date.now();
-  // Firestore writeBatch limit is 500; chunk safely at 400
-  for (let i = 0; i < interns.length; i += 400) {
-    const chunk = interns.slice(i, i + 400);
+  // Two writes per intern (offers + offer_registry); chunk safely at 200 (<= 400 writes/batch)
+  for (let i = 0; i < interns.length; i += 200) {
+    const chunk = interns.slice(i, i + 200);
     const batch = writeBatch(db);
     chunk.forEach((intern) => {
       const emailLower = intern.email.trim().toLowerCase();
@@ -567,15 +645,39 @@ export async function syncSharedOffersBatch(
         }),
         { merge: true }
       );
+      const regEntry = buildOfferRegistryEntry(intern, template, now);
+      if (regEntry) {
+        batch.set(
+          offerRegistryDocRef(regEntry.offerRef),
+          stripUndefined(regEntry),
+          { merge: true }
+        );
+      }
     });
     await batch.commit();
   }
 }
 
-export async function deleteSharedOffer(email: string): Promise<void> {
+export async function deleteSharedOffer(email: string, offerRef?: string): Promise<void> {
   const emailLower = email.trim().toLowerCase();
-  if (!emailLower) return;
-  await deleteDoc(sharedOfferDocRef(emailLower)).catch(() => {});
+  if (emailLower) {
+    await deleteDoc(sharedOfferDocRef(emailLower)).catch(() => {});
+  }
+  if (offerRef) {
+    const refKey = normalizeOfferRefKey(offerRef);
+    if (refKey) {
+      await setDoc(
+        offerRegistryDocRef(refKey),
+        {
+          offerRef: refKey,
+          status: 'revoked',
+          revokedReason: 'This offer record was withdrawn by the administrator.',
+          updatedAt: Date.now(),
+        },
+        { merge: true }
+      ).catch(() => {});
+    }
+  }
 }
 
 export function subscribeSharedOfferForLearner(
@@ -843,10 +945,26 @@ export async function setOfferRevokedState(
         revokedReason: '',
         updatedAt: now,
       };
-  await Promise.allSettled([
+  const refKey = normalizeOfferRefKey(intern.offerRef);
+  const ops: Promise<unknown>[] = [
     updateDoc(doc(db, 'users', adminUid, 'interns', intern.id), patch),
     updateDoc(sharedOfferDocRef(emailLower), patch),
-  ]);
+  ];
+  if (refKey) {
+    ops.push(
+      setDoc(
+        offerRegistryDocRef(refKey),
+        {
+          offerRef: refKey,
+          status: revoked ? 'revoked' : 'active',
+          revokedReason: revoked ? (reason || 'Blocked by administrator').slice(0, 240) : '',
+          updatedAt: now,
+        },
+        { merge: true }
+      )
+    );
+  }
+  await Promise.allSettled(ops);
 }
 
 // --- Bulletin Board (`bulletins/{bulletinId}`) ---

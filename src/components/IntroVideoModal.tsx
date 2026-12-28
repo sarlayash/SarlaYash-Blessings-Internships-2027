@@ -14,14 +14,8 @@ import {
   X,
 } from 'lucide-react';
 import { useDeviceMode } from '../lib/deviceMode';
-import { APP_LOGO_URL, OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
-
-const resolvedBase =
-  typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
-    ? import.meta.env.BASE_URL
-    : '/';
-
-export const INTRO_VIDEO_URL = `${resolvedBase}assets/sarlayash-intro-2027.mp4`;
+import { APP_LOGO_URL, INTRO_VIDEO_URL, OFFICIAL_BANNER_URL } from '../lib/brand';
+export { INTRO_VIDEO_URL };
 export const INTRO_VIDEO_FILENAME = 'SarlaYash-OfferDesk-Intro-2027.mp4';
 export const INTRO_VIDEO_DEFAULT_DURATION_SEC = 90.17;
 export const PLAYBACK_RATES = [0.9, 1.0, 1.15, 1.25] as const;

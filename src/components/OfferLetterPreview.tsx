@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
+import { OFFICIAL_WHATSAPP_GROUP_URL } from '../lib/defaults';
 import { useDeviceMode } from '../lib/deviceMode';
-import { OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
+import { OFFICIAL_BANNER_URL } from '../lib/brand';
 import { buildVerificationUrl, createQrMatrix } from '../lib/verification';
 import { ResolvedOffer } from '../types';
 
@@ -212,7 +213,24 @@ export const OfferLetterPreview: React.FC<OfferLetterPreviewProps> = ({
             </div>
           )}
 
-          <p className="mb-4 text-[#1E293B]">{offer.closingParagraph}</p>
+          <p className="mb-3 text-[#1E293B]">{offer.closingParagraph}</p>
+
+          {/* Official Cohort WhatsApp Community Link */}
+          <a
+            href={OFFICIAL_WHATSAPP_GROUP_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`mb-3.5 flex ${
+              useMobileSheet ? 'flex-col gap-0.5 px-3 py-2.5 text-[12px]' : 'items-center justify-between gap-3 px-3 py-1.5 text-[9.5px]'
+            } bg-[#F0FDF4] border border-[#BBF7D0] rounded-md text-[#14532D] hover:bg-[#DCFCE7] transition-colors`}
+          >
+            <span className="font-semibold">
+              Official WhatsApp Cohort Group — Join for Onboarding &amp; Live Updates
+            </span>
+            <span className={`font-mono ${useMobileSheet ? 'text-[11px] break-all' : 'text-[8.5px] shrink-0'} text-[#15803D] underline`}>
+              chat.whatsapp.com/EOwY4saMGcyJ92J3PyrgKX
+            </span>
+          </a>
 
           {/* Signature block + QR Verification */}
           <div

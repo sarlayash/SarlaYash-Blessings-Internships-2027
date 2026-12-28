@@ -23,11 +23,12 @@ import {
   buildAdminNotifyGmailHref,
   buildAdminNotifyMailtoHref,
   formatShortDateTime,
+  OFFICIAL_WHATSAPP_GROUP_URL,
   PROGRAM_FAQS,
   resolveOfferForIntern,
 } from '../lib/defaults';
 import { DeviceModeToggle, useDeviceMode } from '../lib/deviceMode';
-import { APP_LOGO_URL, OFFICIAL_BANNER_URL } from '../lib/pdfGenerator';
+import { APP_LOGO_URL, OFFICIAL_BANNER_URL } from '../lib/brand';
 import {
   AppNotification,
   BlockedUserRecord,
@@ -596,6 +597,17 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
                         Acknowledge &amp; Accept
                       </button>
                     )}
+                    <a
+                      href={OFFICIAL_WHATSAPP_GROUP_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`inline-flex items-center justify-center gap-1.5 px-4 ${
+                        isMobileMode ? 'h-11 text-[13.5px]' : 'py-2 text-[13px]'
+                      } font-medium text-[#14532D] bg-[#F0FDF4] border border-[#BBF7D0] rounded-md hover:bg-[#DCFCE7] transition-colors whitespace-nowrap`}
+                    >
+                      <MessageSquare className="w-4 h-4" />
+                      Join WhatsApp Group
+                    </a>
                   </div>
                 </div>
 
@@ -629,7 +641,7 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
                       <strong>{formatShortDateTime(offer.acceptedAt)}</strong> for reference{' '}
                       <span className="font-mono">{offer.offerRef}</span>. The administrator has been notified.
                     </p>
-                    <div className="pt-2">
+                    <div className="pt-2 flex flex-wrap items-center gap-2.5">
                       <button
                         type="button"
                         onClick={() => onDownloadPdf(offer)}
@@ -638,6 +650,15 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
                         <Download className="w-4 h-4" />
                         Download QR-Verified PDF
                       </button>
+                      <a
+                        href={OFFICIAL_WHATSAPP_GROUP_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-2 px-4 py-2 text-[13px] font-semibold text-white bg-[#15803D] rounded-md hover:bg-[#166534] transition-colors"
+                      >
+                        <MessageSquare className="w-4 h-4" />
+                        Join WhatsApp Cohort Group
+                      </a>
                     </div>
                   </section>
                 ) : (
