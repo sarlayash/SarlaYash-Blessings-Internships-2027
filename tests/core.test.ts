@@ -151,6 +151,22 @@ test('Firestore rules are unified, hardened, and synced with RECOMMENDED_FIRESTO
   assert.match(rules, /match\s+\/email_audit\/\{emailId\}[\s\S]*?allow\s+read,\s*write:\s*if\s+isFixedAdmin\(\);/);
   assert.match(rules, /match\s+\/day2_responses\/\{responseId\}[\s\S]*?allow\s+read:\s*if\s+isFixedAdmin\(\);/);
 
+  // Ensure mission_assignments splits create/update and enforces existing resource ownership on update
+  const assignmentBlockMatch = rules.match(/match\s+\/mission_assignments\/\{assignmentId\}\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(assignmentBlockMatch, 'Could not locate mission_assignments rule block');
+  const assignmentBlock = assignmentBlockMatch[1];
+  assert.doesNotMatch(assignmentBlock, /allow\s+create,\s*update:/);
+  const updateRuleMatch = assignmentBlock.match(/allow\s+update:\s*if([\s\S]*?);/);
+  assert.ok(updateRuleMatch, 'mission_assignments must have an explicit allow update rule');
+  assert.match(updateRuleMatch[1], /resource\.data\.get\('userId'/);
+  assert.match(updateRuleMatch[1], /request\.resource\.data\.get\('userId'/);
+
+  // Ensure public create rules are bounded against unbounded spam payloads
+  assert.match(rules, /match\s+\/ecosystem_metrics\/\{docId\}[\s\S]*?allow\s+create:\s*if\s+request\.resource\.data\.keys\(\)\.size\(\)\s*<=\s*10;/);
+  assert.match(rules, /match\s+\/internshipCertificates\/\{certificateId\}[\s\S]*?allow\s+create:\s*if\s+request\.resource\.data\.keys\(\)\.size\(\)\s*<=\s*30;/);
+  assert.match(rules, /match\s+\/day2_responses\/\{responseId\}[\s\S]*?allow\s+create:\s*if\s+request\.resource\.data\.keys\(\)\.size\(\)\s*<=\s*30;/);
+  assert.match(rules, /match\s+\/public_credentials\/\{credentialId\}[\s\S]*?allow\s+create:\s*if\s+request\.resource\.data\.keys\(\)\.size\(\)\s*<=\s*30;/);
+
   // Ensure final default deny exists
   assert.match(rules, /match\s+\/\{document=\*\*\}\s*\{\s*allow\s+read,\s*write:\s*if\s+false;\s*\}/);
 
@@ -175,3 +191,22 @@ test('Firestore rules are unified, hardened, and synced with RECOMMENDED_FIRESTO
     'RECOMMENDED_FIRESTORE_RULES in src/lib/firebase.ts must match firestore.rules'
   );
 });
+
+test('VerifyView reserves green strictly for live-verified active offers and warns in amber when unverified', () => {
+  const verifySource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/VerifyView.tsx'),
+    'utf8'
+  );
+  assert.match(verifySource, /isUnverified\s*=\s*liveState\.kind\s*===\s*'not_found'\s*\|\|\s*liveState\.kind\s*===\s*'unavailable'/);
+  assert.match(verifySource, /bg-\[#FFFBEB\]\s+border-\[#FDE68A\]/);
+  assert.match(verifySource, /Unverified — Not Found in Live Registry/);
+  assert.match(verifySource, /Live Registry Unreachable/);
+  assert.doesNotMatch(verifySource, /border-\[#BBF7D0\]/);
+});
+
+test('index.html uses absolute HTTPS URLs for og:image and twitter:image previews', () => {
+  const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+  assert.match(html, /property="og:image"[\s\S]*?content="https:\/\/[^"]+banner_offer_85a909aa\.jpg"/);
+  assert.match(html, /name="twitter:image"[\s\S]*?content="https:\/\/[^"]+banner_offer_85a909aa\.jpg"/);
+});
+

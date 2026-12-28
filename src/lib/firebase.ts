@@ -247,7 +247,7 @@ service cloud.firestore {
 
     match /ecosystem_metrics/{docId} {
       allow read: if true;
-      allow create: if true;
+      allow create: if request.resource.data.keys().size() <= 10;
       allow update: if request.resource.data.keys().size() <= 10;
       allow delete: if false;
     }
@@ -255,12 +255,12 @@ service cloud.firestore {
     match /internshipCertificates/{certificateId} {
       allow get: if true;
       allow list: if isFixedAdmin();
-      allow create: if true;
+      allow create: if request.resource.data.keys().size() <= 30;
       allow update, delete: if false;
     }
 
     match /day2_responses/{responseId} {
-      allow create: if true;
+      allow create: if request.resource.data.keys().size() <= 30;
       allow read: if isFixedAdmin();
       allow update, delete: if false;
     }
@@ -276,11 +276,21 @@ service cloud.firestore {
           resource.data.get('userId', '') == request.auth.uid
           || resource.data.get('email', '').lower() == request.auth.token.email.lower()
         ));
-      allow create, update: if isFixedAdmin()
+      allow create: if isFixedAdmin()
         || (isSignedIn() && (
           request.resource.data.get('userId', '') == request.auth.uid
           || request.resource.data.get('email', '').lower() == request.auth.token.email.lower()
         ));
+      allow update: if isFixedAdmin()
+        || (isSignedIn()
+          && (
+            resource.data.get('userId', '') == request.auth.uid
+            || resource.data.get('email', '').lower() == request.auth.token.email.lower()
+          )
+          && (
+            request.resource.data.get('userId', '') == request.auth.uid
+            || request.resource.data.get('email', '').lower() == request.auth.token.email.lower()
+          ));
       allow delete: if isFixedAdmin();
     }
 
@@ -291,7 +301,7 @@ service cloud.firestore {
     match /public_credentials/{credentialId} {
       allow get: if true;
       allow list: if false;
-      allow create: if true;
+      allow create: if request.resource.data.keys().size() <= 30;
       allow update, delete: if false;
     }
 

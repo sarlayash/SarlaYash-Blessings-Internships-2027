@@ -90,6 +90,8 @@ export const VerifyView: React.FC<VerifyViewProps> = ({ initialToken, onBack }) 
   const isRevoked = liveState.kind === 'revoked';
   const isMismatch = liveState.kind === 'mismatch';
   const isLiveVerified = liveState.kind === 'verified';
+  const isChecking = liveState.kind === 'checking';
+  const isUnverified = liveState.kind === 'not_found' || liveState.kind === 'unavailable';
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
@@ -158,7 +160,9 @@ export const VerifyView: React.FC<VerifyViewProps> = ({ initialToken, onBack }) 
                 ? 'border-[#FECACA]'
                 : isLiveVerified
                 ? 'border-[#86EFAC]'
-                : 'border-[#BBF7D0]'
+                : isUnverified
+                ? 'border-[#FDE68A]'
+                : 'border-[#CBD5E1]'
             }`}
           >
             <div
@@ -167,26 +171,36 @@ export const VerifyView: React.FC<VerifyViewProps> = ({ initialToken, onBack }) 
                   ? 'bg-[#FEF2F2] border-[#FECACA]'
                   : isLiveVerified
                   ? 'bg-[#F0FDF4] border-[#86EFAC]'
-                  : 'bg-[#F0FDF4] border-[#BBF7D0]'
+                  : isUnverified
+                  ? 'bg-[#FFFBEB] border-[#FDE68A]'
+                  : 'bg-[#F8FAFC] border-[#E2E8F0]'
               }`}
             >
               <div className="flex items-start gap-2.5 min-w-0">
-                {liveState.kind === 'checking' ? (
-                  <Loader2 className="w-6 h-6 text-[#15803D] animate-spin shrink-0 mt-0.5" />
+                {isChecking ? (
+                  <Loader2 className="w-6 h-6 text-[#475569] animate-spin shrink-0 mt-0.5" />
                 ) : isRevoked ? (
                   <Ban className="w-6 h-6 text-[#B91C1C] shrink-0 mt-0.5" />
                 ) : isMismatch ? (
                   <AlertTriangle className="w-6 h-6 text-[#B91C1C] shrink-0 mt-0.5" />
+                ) : isUnverified ? (
+                  <AlertTriangle className="w-6 h-6 text-[#B45309] shrink-0 mt-0.5" />
                 ) : (
                   <CheckCircle2 className="w-6 h-6 text-[#15803D] shrink-0 mt-0.5" />
                 )}
                 <div className="min-w-0">
                   <h2
                     className={`text-[16px] font-bold ${
-                      isRevoked || isMismatch ? 'text-[#991B1B]' : 'text-[#14532D]'
+                      isRevoked || isMismatch
+                        ? 'text-[#991B1B]'
+                        : isLiveVerified
+                        ? 'text-[#14532D]'
+                        : isUnverified
+                        ? 'text-[#92400E]'
+                        : 'text-[#1E293B]'
                     }`}
                   >
-                    {liveState.kind === 'checking'
+                    {isChecking
                       ? 'Checking Live Registry…'
                       : isRevoked
                       ? 'Offer Revoked / Withdrawn'
@@ -194,14 +208,22 @@ export const VerifyView: React.FC<VerifyViewProps> = ({ initialToken, onBack }) 
                       ? 'Registry Mismatch — Possible Alteration'
                       : isLiveVerified
                       ? 'Verified Active Offer'
-                      : 'QR Checksum Valid'}
+                      : liveState.kind === 'not_found'
+                      ? 'Unverified — Not Found in Live Registry'
+                      : 'Live Registry Unreachable'}
                   </h2>
                   <p
                     className={`text-[12.5px] ${
-                      isRevoked || isMismatch ? 'text-[#7F1D1D]' : 'text-[#166534]'
+                      isRevoked || isMismatch
+                        ? 'text-[#7F1D1D]'
+                        : isLiveVerified
+                        ? 'text-[#166534]'
+                        : isUnverified
+                        ? 'text-[#78350F]'
+                        : 'text-[#475569]'
                     }`}
                   >
-                    {liveState.kind === 'checking'
+                    {isChecking
                       ? 'QR checksum passed. Confirming live status with SarlaYash registry…'
                       : isRevoked
                       ? liveState.record.revokedReason ||
@@ -211,8 +233,8 @@ export const VerifyView: React.FC<VerifyViewProps> = ({ initialToken, onBack }) 
                       : isLiveVerified
                       ? 'Both QR integrity checksum and live SarlaYash registry confirm this offer is active.'
                       : liveState.kind === 'not_found'
-                      ? 'QR checksum is intact, but this reference was not found in the live registry. Confirm by email before relying on it.'
-                      : 'QR checksum matches its integrity code. Live registry check is temporarily offline.'}
+                      ? 'The QR checksum is mathematically intact, but this reference is not in the official live registry. Do not rely on it without emailing namaste@sarlayash.com.'
+                      : 'The QR checksum passed locally, but the live registry could not be reached. Please retry online or confirm at namaste@sarlayash.com.'}
                   </p>
                 </div>
               </div>
@@ -220,7 +242,11 @@ export const VerifyView: React.FC<VerifyViewProps> = ({ initialToken, onBack }) 
                 className={`font-mono text-[12.5px] font-semibold bg-white px-3 py-1 rounded border ${
                   isRevoked || isMismatch
                     ? 'text-[#991B1B] border-[#FECACA]'
-                    : 'text-[#14532D] border-[#BBF7D0]'
+                    : isLiveVerified
+                    ? 'text-[#14532D] border-[#86EFAC]'
+                    : isUnverified
+                    ? 'text-[#92400E] border-[#FDE68A]'
+                    : 'text-[#334155] border-[#CBD5E1]'
                 }`}
               >
                 {result.payload.c}
