@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
+import { RoyalCurtain } from './components/RoyalCurtain.tsx';
 import { DeviceModeProvider } from './lib/deviceMode.tsx';
 import './index.css';
 
@@ -16,6 +17,7 @@ if ('serviceWorker' in navigator) {
 
 createRoot(document.getElementById('root')!).render(
   <DeviceModeProvider>
+    <RoyalCurtain />
     <App />
   </DeviceModeProvider>
 );
