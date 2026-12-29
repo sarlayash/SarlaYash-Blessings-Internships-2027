@@ -74,30 +74,41 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
         offerRef?: string;
       }
     >();
-    const offerEmails = new Set(interns.map((i) => i.email.trim().toLowerCase()));
+    const internsByEmail = new Map(
+      interns.map((i) => [i.email.trim().toLowerCase(), i])
+    );
 
     notifications.forEach((n) => {
       const actorEmail = (n.actorEmail || '').trim().toLowerCase();
       if (!actorEmail || actorEmail === ADMIN_EMAIL) return;
+      const linkedIntern = internsByEmail.get(actorEmail);
       const existing = map.get(actorEmail);
       if (!existing) {
         map.set(actorEmail, {
           email: actorEmail,
-          name: n.actorName || actorEmail,
+          name: linkedIntern?.name || n.actorName || actorEmail,
           lastAt: n.createdAt || 0,
           lastEvent: n.title,
           eventCount: 1,
-          hasOffer: offerEmails.has(actorEmail),
-          offerRef: n.offerRef,
+          hasOffer: Boolean(linkedIntern),
+          offerRef: linkedIntern?.offerRef || n.offerRef,
         });
       } else {
         existing.eventCount += 1;
         if ((n.createdAt || 0) > existing.lastAt) {
           existing.lastAt = n.createdAt || 0;
           existing.lastEvent = n.title;
-          existing.name = n.actorName || existing.name;
+          if (!linkedIntern?.name) {
+            existing.name = n.actorName || existing.name;
+          }
         }
-        if (n.offerRef && !existing.offerRef) existing.offerRef = n.offerRef;
+        if (linkedIntern) {
+          existing.hasOffer = true;
+          existing.name = linkedIntern.name || existing.name;
+          existing.offerRef = linkedIntern.offerRef || existing.offerRef;
+        } else if (n.offerRef && !existing.offerRef) {
+          existing.offerRef = n.offerRef;
+        }
       }
     });
 

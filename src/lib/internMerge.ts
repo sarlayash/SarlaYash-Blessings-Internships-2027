@@ -1,4 +1,10 @@
-import { InternRecord, InternStatus, SharedOfferRecord } from '../types';
+import {
+  ActivityEntry,
+  AppNotification,
+  InternRecord,
+  InternStatus,
+  SharedOfferRecord,
+} from '../types';
 
 export const INTERN_STATUS_RANK: Record<InternStatus, number> = {
   ready: 0,
@@ -21,6 +27,226 @@ function normalizeEmail(email?: string): string {
 function extractOfferSequence(offerRef?: string): number {
   const match = (offerRef || '').match(/(\d+)\s*$/);
   return match ? Number(match[1]) : 0;
+}
+
+export function isSyntheticInternId(id?: string): boolean {
+  if (!id) return true;
+  return id.startsWith('local_') || id.startsWith('shared_') || id.startsWith('history_');
+}
+
+/**
+ * Generates a stable, Firestore-rule-safe document ID keyed by lowercase email
+ * so concurrent adds from multiple devices cannot create duplicate intern documents.
+ */
+export function getDeterministicInternDocId(email: string): string {
+  const clean = normalizeEmail(email);
+  let hash = 2166136261;
+  for (let i = 0; i < clean.length; i += 1) {
+    hash ^= clean.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const hashHex = (hash >>> 0).toString(16).padStart(8, '0');
+  const slug = clean.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 72) || 'intern';
+  return `int_${slug}_${hashHex}`.slice(0, 128);
+}
+
+function inferDisplayNameFromEmail(email: string): string {
+  const local = normalizeEmail(email).split('@')[0] || 'Intern';
+  const cleaned = local.replace(/[._-]+/g, ' ').replace(/\d+/g, '').trim();
+  if (!cleaned) return 'Intern';
+  return cleaned
+    .split(/\s+/)
+    .map((w) => (w ? w.charAt(0).toUpperCase() + w.slice(1) : ''))
+    .join(' ');
+}
+
+function isLikelyAdminEmail(email: string, adminEmail?: string): boolean {
+  const clean = normalizeEmail(email);
+  if (!clean) return true;
+  if (adminEmail && clean === normalizeEmail(adminEmail)) return true;
+  return false;
+}
+
+/**
+ * Recovers previously issued interns recorded in `users/{uid}/activity` or `notifications`
+ * (for example, offers added before cloud sync was fixed or missing from `users/{uid}/interns`).
+ * Never recovers uninvited sign-ins without an offerRef, and respects explicit deletions.
+ */
+export function extractInternsFromHistory(params: {
+  activity?: ActivityEntry[];
+  notifications?: AppNotification[];
+  deletedEmails?: Set<string>;
+  adminEmail?: string;
+}): InternRecord[] {
+  const {
+    activity = [],
+    notifications = [],
+    deletedEmails = new Set<string>(),
+    adminEmail,
+  } = params;
+
+  type Candidate = {
+    email: string;
+    name?: string;
+    offerRef?: string;
+    status: InternStatus;
+    downloadCount: number;
+    createdAt: number;
+    updatedAt: number;
+    sentAt?: number;
+    downloadedAt?: number;
+    acknowledgedAt?: number;
+    acceptedAt?: number;
+    revoked?: boolean;
+    lastDeleteAt: number;
+    lastActiveAt: number;
+  };
+
+  const map = new Map<string, Candidate>();
+  const ensure = (emailRaw: string, ts: number): Candidate | null => {
+    const email = normalizeEmail(emailRaw);
+    if (!email || !email.includes('@') || isLikelyAdminEmail(email, adminEmail)) return null;
+    let c = map.get(email);
+    if (!c) {
+      c = {
+        email,
+        status: 'ready',
+        downloadCount: 0,
+        createdAt: ts || Date.now(),
+        updatedAt: ts || Date.now(),
+        lastDeleteAt: 0,
+        lastActiveAt: 0,
+      };
+      map.set(email, c);
+    }
+    if (ts && ts < c.createdAt) c.createdAt = ts;
+    if (ts && ts > c.updatedAt) c.updatedAt = ts;
+    return c;
+  };
+
+  const OFFER_ACTIVITY_ACTIONS = new Set([
+    'intern_added',
+    'pdf_downloaded',
+    'email_opened',
+    'email_copied',
+    'marked_sent',
+    'offer_acknowledged',
+    'offer_accepted',
+    'learner_accessed',
+    'offer_revoked',
+  ]);
+
+  for (const entry of activity) {
+    const ts = Number(entry.createdAt) || 0;
+    if (!entry.internEmail) continue;
+    const c = ensure(entry.internEmail, ts);
+    if (!c) continue;
+
+    if (entry.action === 'intern_deleted') {
+      if (ts > c.lastDeleteAt) c.lastDeleteAt = ts;
+      continue;
+    }
+    if (!OFFER_ACTIVITY_ACTIONS.has(entry.action)) continue;
+
+    if (ts > c.lastActiveAt) c.lastActiveAt = ts;
+    if (entry.internName && entry.internName.trim()) {
+      c.name = entry.internName.trim();
+    }
+    if (entry.offerRef && entry.offerRef !== 'PENDING') {
+      c.offerRef = entry.offerRef.trim();
+    }
+    if (entry.action === 'pdf_downloaded') {
+      c.status = higherInternStatus(c.status, 'downloaded');
+      c.downloadCount = Math.max(c.downloadCount, 1);
+      c.downloadedAt = Math.max(c.downloadedAt || 0, ts) || undefined;
+    } else if (entry.action === 'marked_sent') {
+      c.status = higherInternStatus(c.status, 'sent');
+      c.sentAt = Math.max(c.sentAt || 0, ts) || undefined;
+    } else if (entry.action === 'offer_acknowledged') {
+      c.status = higherInternStatus(c.status, 'acknowledged');
+      c.acknowledgedAt = Math.max(c.acknowledgedAt || 0, ts) || undefined;
+    } else if (entry.action === 'offer_accepted') {
+      c.status = higherInternStatus(c.status, 'accepted');
+      c.acceptedAt = Math.max(c.acceptedAt || 0, ts) || undefined;
+    } else if (entry.action === 'offer_revoked') {
+      c.revoked = true;
+    }
+  }
+
+  const ADMIN_ISSUED_NOTIF_TYPES = new Set(['offer_issued', 'offer_sent', 'offer_updated']);
+  const LEARNER_OFFER_NOTIF_TYPES = new Set([
+    'offer_viewed',
+    'offer_downloaded',
+    'offer_acknowledged',
+    'offer_accepted',
+  ]);
+
+  for (const n of notifications) {
+    const ts = Number(n.createdAt) || 0;
+    const offerRef = (n.offerRef || '').trim();
+    if (!offerRef || offerRef === 'PENDING') continue;
+
+    if (ADMIN_ISSUED_NOTIF_TYPES.has(n.type)) {
+      const c = ensure(n.recipientEmail, ts);
+      if (!c) continue;
+      if (ts > c.lastActiveAt) c.lastActiveAt = ts;
+      if (!c.offerRef) c.offerRef = offerRef;
+      if (n.type === 'offer_sent') {
+        c.status = higherInternStatus(c.status, 'sent');
+        c.sentAt = Math.max(c.sentAt || 0, ts) || undefined;
+      }
+    } else if (LEARNER_OFFER_NOTIF_TYPES.has(n.type)) {
+      const c = ensure(n.actorEmail, ts);
+      if (!c) continue;
+      if (ts > c.lastActiveAt) c.lastActiveAt = ts;
+      if (!c.offerRef) c.offerRef = offerRef;
+      if (!c.name && n.actorName && n.actorName.trim() && normalizeEmail(n.actorName) !== c.email) {
+        c.name = n.actorName.trim();
+      }
+      if (n.type === 'offer_downloaded') {
+        c.status = higherInternStatus(c.status, 'downloaded');
+        c.downloadCount = Math.max(c.downloadCount, 1);
+        c.downloadedAt = Math.max(c.downloadedAt || 0, ts) || undefined;
+      } else if (n.type === 'offer_acknowledged') {
+        c.status = higherInternStatus(c.status, 'acknowledged');
+        c.acknowledgedAt = Math.max(c.acknowledgedAt || 0, ts) || undefined;
+      } else if (n.type === 'offer_accepted') {
+        c.status = higherInternStatus(c.status, 'accepted');
+        c.acceptedAt = Math.max(c.acceptedAt || 0, ts) || undefined;
+      }
+    }
+  }
+
+  const recovered: InternRecord[] = [];
+  map.forEach((c) => {
+    if (deletedEmails.has(c.email)) return;
+    if (c.lastActiveAt === 0) return;
+    // Respect explicit deletions logged in activity history when newer than the last offer event
+    if (c.lastDeleteAt >= c.lastActiveAt) return;
+    // Require a valid offerRef so random sign-ups are never converted into interns automatically
+    if (!c.offerRef) return;
+
+    const stableId = getDeterministicInternDocId(c.email);
+    const createdTs = c.createdAt || c.lastActiveAt || Date.now();
+    recovered.push({
+      id: `history_${stableId.slice(4)}`,
+      name: c.name || inferDisplayNameFromEmail(c.email),
+      email: c.email,
+      offerRef: c.offerRef,
+      status: c.status,
+      issueDate: new Date(createdTs).toISOString().slice(0, 10),
+      downloadCount: c.downloadCount,
+      createdAt: createdTs,
+      updatedAt: c.updatedAt || createdTs,
+      downloadedAt: c.downloadedAt,
+      sentAt: c.sentAt,
+      acknowledgedAt: c.acknowledgedAt,
+      acceptedAt: c.acceptedAt,
+      revoked: c.revoked,
+    });
+  });
+
+  return recovered;
 }
 
 function sharedOfferToInternRecord(shared: SharedOfferRecord): InternRecord {
@@ -61,9 +287,9 @@ function sharedOfferToInternRecord(shared: SharedOfferRecord): InternRecord {
 }
 
 function mergeTwoInternRecords(base: InternRecord, incoming: InternRecord): InternRecord {
-  // Prefer a real Firestore doc ID over local_/shared_ synthetic IDs
-  const baseIsSynthetic = base.id.startsWith('local_') || base.id.startsWith('shared_');
-  const incomingIsSynthetic = incoming.id.startsWith('local_') || incoming.id.startsWith('shared_');
+  // Prefer a real Firestore doc ID over local_/shared_/history_ synthetic IDs
+  const baseIsSynthetic = isSyntheticInternId(base.id);
+  const incomingIsSynthetic = isSyntheticInternId(incoming.id);
   const id = !baseIsSynthetic ? base.id : !incomingIsSynthetic ? incoming.id : incoming.id || base.id;
 
   const baseUpdated = base.updatedAt || base.createdAt || 0;
@@ -141,12 +367,14 @@ export function mergeAllInternSources(params: {
   cloudInterns: InternRecord[];
   cachedInterns?: InternRecord[];
   sharedOffersMap?: Record<string, SharedOfferRecord>;
+  historyInterns?: InternRecord[];
   deletedEmails?: Set<string>;
 }): MergeInternSourcesResult {
   const {
     cloudInterns,
     cachedInterns = [],
     sharedOffersMap = {},
+    historyInterns = [],
     deletedEmails = new Set<string>(),
   } = params;
 
@@ -170,7 +398,7 @@ export function mergeAllInternSources(params: {
   };
 
   // 1. Live Firestore users/{uid}/interns (primary source)
-  cloudInterns.forEach((row) => upsert(row, !row.id.startsWith('local_') && !row.id.startsWith('shared_')));
+  cloudInterns.forEach((row) => upsert(row, !isSyntheticInternId(row.id)));
 
   // 2. Shared offers mirror (`offers/{emailLower}` from Firestore + local cache)
   Object.values(sharedOffersMap).forEach((shared) => {
@@ -182,6 +410,14 @@ export function mergeAllInternSources(params: {
   cachedInterns.forEach((cached) => {
     if (!cached || !cached.email) return;
     upsert(cached, false);
+  });
+
+  // 4. Offers recovered from activity logs & issued notifications (only if missing everywhere else)
+  historyInterns.forEach((hist) => {
+    if (!hist || !hist.email) return;
+    if (!byEmail.has(normalizeEmail(hist.email))) {
+      upsert(hist, false);
+    }
   });
 
   const merged = Array.from(byEmail.values()).sort((a, b) => {

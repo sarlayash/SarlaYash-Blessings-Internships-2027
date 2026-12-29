@@ -114,7 +114,9 @@ import {
 } from './lib/localCache';
 import {
   dedupeNewInternEntries,
+  extractInternsFromHistory,
   findDuplicateInternByEmail,
+  isSyntheticInternId,
   mergeAllInternSources,
 } from './lib/internMerge';
 import { APP_LOGO_URL, OFFICIAL_BANNER_URL } from './lib/brand';
@@ -125,11 +127,13 @@ import {
   deleteBulletin,
   deleteInternsBatch,
   deleteSharedOffer,
+  fetchOfferRegistryForAdmin,
   loadOrCreateTemplate,
   logActivity,
   markAllNotificationsReadCloud,
   markInternsSent,
   markNotificationRead,
+  OfferRegistryRecord,
   publishBulletin,
   publishSharedOffer,
   recordPdfDownload,
@@ -138,6 +142,7 @@ import {
   setOfferRevokedState,
   subscribeActiveBulletinsForLearner,
   subscribeActivity,
+  subscribeAllNotificationsForAdmin,
   subscribeAllSharedOffersForAdmin,
   subscribeBlockedUsers,
   subscribeBulletinsForAdmin,
@@ -242,6 +247,9 @@ export default function App() {
   // Shared offers, blocking, bulletins & notifications state (for both Admin & Learner)
   const [sharedOffersMap, setSharedOffersMap] = useState<Record<string, SharedOfferRecord>>({});
   const [adminNotifications, setAdminNotifications] = useState<AppNotification[]>([]);
+  const [allHistoryNotifications, setAllHistoryNotifications] = useState<AppNotification[]>([]);
+  const [registryRecords, setRegistryRecords] = useState<OfferRegistryRecord[]>([]);
+  const [dismissedRegistryBanner, setDismissedRegistryBanner] = useState(false);
   const [blockedUsers, setBlockedUsers] = useState<BlockedUserRecord[]>([]);
   const [bulletins, setBulletins] = useState<BulletinRecord[]>([]);
   const [learnerOffer, setLearnerOffer] = useState<SharedOfferRecord | null>(null);
@@ -637,12 +645,30 @@ export default function App() {
       }
     );
 
+    const unsubAllNotifs = subscribeAllNotificationsForAdmin(
+      (rows) => {
+        if (!active) return;
+        setAllHistoryNotifications(rows);
+      },
+      () => {
+        // Admin history recovery silently degrades if rules aren't published yet
+      }
+    );
+
+    fetchOfferRegistryForAdmin()
+      .then((records) => {
+        if (!active) return;
+        setRegistryRecords(records);
+      })
+      .catch(() => {});
+
     return () => {
       active = false;
       unsubInterns();
       unsubActivity();
       unsubSharedOffers();
       unsubNotifs();
+      unsubAllNotifs();
       unsubBlocked();
       unsubBulletins();
     };
@@ -1051,6 +1077,10 @@ export default function App() {
       }
       try {
         const created = await addInternsBatch(user.uid, [{ name: cleanName, email: cleanEmail }], template);
+        if (created.length === 0) {
+          pushToast(`${cleanEmail} already exists in the cloud list.`, 'neutral');
+          return false;
+        }
         setTemplate((prev) => ({ ...prev, nextSequence: prev.nextSequence + created.length }));
         mirrorOfferForLearner(user.uid, created[0], template, {
           type: 'offer_issued',
@@ -1117,6 +1147,10 @@ export default function App() {
     }
     try {
       const created = await addInternsBatch(user.uid, normalizedUnique, template);
+      if (created.length === 0) {
+        pushToast('No new interns imported — all email IDs already exist in the cloud list.', 'neutral');
+        return;
+      }
       setTemplate((prev) => ({ ...prev, nextSequence: prev.nextSequence + created.length }));
       created.forEach((record) => {
         upsertLocalSharedOffer({
@@ -1453,7 +1487,7 @@ export default function App() {
         message: `The administrator updated details on your offer letter. Please review and download the latest version.`,
       });
     };
-    if (usingLocalMode || internId.startsWith('local_') || internId.startsWith('shared_')) {
+    if (usingLocalMode || isSyntheticInternId(internId)) {
       applyLocal();
       notifyUpdated();
       pushToast('Intern details updated (saved in browser)', 'success');
@@ -1532,12 +1566,8 @@ export default function App() {
         return;
       }
       recordDeletedTombstones();
-      const nonCloudTargets = deleteTargets.filter(
-        (i) => i.id.startsWith('local_') || i.id.startsWith('shared_')
-      );
-      const cloudTargets = deleteTargets.filter(
-        (i) => !i.id.startsWith('local_') && !i.id.startsWith('shared_')
-      );
+      const nonCloudTargets = deleteTargets.filter((i) => isSyntheticInternId(i.id));
+      const cloudTargets = deleteTargets.filter((i) => !isSyntheticInternId(i.id));
       if (nonCloudTargets.length > 0 || cloudTargets.length > 0) {
         setInterns((prev) => {
           const next = prev.filter(
@@ -2181,14 +2211,83 @@ export default function App() {
     [blockedUsers]
   );
 
-  // Merge live Firestore interns, shared offers, and browser-cached records so every user stays visible until explicitly deleted
+  // Recover previously issued interns from activity logs & notifications (excludes deleted users & uninvited sign-ins)
+  const historyInterns = useMemo(() => {
+    return extractInternsFromHistory({
+      activity,
+      notifications: allHistoryNotifications.length > 0 ? allHistoryNotifications : adminNotifications,
+      deletedEmails,
+      adminEmail: ADMIN_EMAIL,
+    });
+  }, [activity, allHistoryNotifications, adminNotifications, deletedEmails]);
+
+  // Merge live Firestore interns, shared offers, cached records, and history-recovered offers
   const displayedInterns = useMemo(() => {
     return mergeAllInternSources({
       cloudInterns: interns,
       sharedOffersMap,
+      historyInterns,
       deletedEmails,
     }).merged;
-  }, [interns, sharedOffersMap, deletedEmails]);
+  }, [interns, sharedOffersMap, historyInterns, deletedEmails]);
+
+  // Detect any active offer_registry entries whose full email wasn't recoverable from any source
+  const registryMissing = useMemo(() => {
+    if (registryRecords.length === 0) return [];
+    const knownRefs = new Set(
+      displayedInterns.map((i) => (i.offerRef || '').trim().toUpperCase()).filter(Boolean)
+    );
+    return registryRecords.filter(
+      (r) =>
+        r.status === 'active' &&
+        r.offerRef &&
+        !knownRefs.has(r.offerRef.trim().toUpperCase())
+    );
+  }, [registryRecords, displayedInterns]);
+
+  // Permanently restore any history-recovered interns back into Firestore users/{uid}/interns & offers
+  useEffect(() => {
+    if (!authReady || !user || role !== 'admin' || usingLocalMode) return;
+    if (historyInterns.length === 0) return;
+
+    const { missingFromCloud } = mergeAllInternSources({
+      cloudInterns: latestCloudInternsRef.current,
+      sharedOffersMap,
+      historyInterns,
+      deletedEmails,
+    });
+
+    const toRestore = missingFromCloud.filter(
+      (item) =>
+        item.id.startsWith('history_') &&
+        !restoredEmailsRef.current.has(item.email.trim().toLowerCase())
+    );
+    if (toRestore.length === 0) return;
+
+    toRestore.forEach((item) =>
+      restoredEmailsRef.current.add(item.email.trim().toLowerCase())
+    );
+
+    restoreInternsToCloud(user.uid, toRestore)
+      .then((restored) => {
+        if (restored.length === 0) return;
+        const missingShared = restored.filter(
+          (item) => !sharedOffersMap[item.email.trim().toLowerCase()]
+        );
+        if (missingShared.length > 0) {
+          syncSharedOffersBatch(user.uid, missingShared, template).catch(() => {});
+        }
+        pushToast(
+          `Recovered ${restored.length} previously issued intern${restored.length === 1 ? '' : 's'} into your list`,
+          'success'
+        );
+      })
+      .catch(() => {
+        toRestore.forEach((item) =>
+          restoredEmailsRef.current.delete(item.email.trim().toLowerCase())
+        );
+      });
+  }, [authReady, user?.uid, role, usingLocalMode, historyInterns, sharedOffersMap, deletedEmails]);
 
   const activeIntern = activeInternId
     ? displayedInterns.find((i) => i.id === activeInternId) || null
@@ -2742,7 +2841,40 @@ export default function App() {
               }
             >
             {view === 'interns' && (
-              <InternsView
+              <>
+                {registryMissing.length > 0 && !dismissedRegistryBanner && (
+                  <div
+                    role="status"
+                    className="mb-4 px-4 py-3 bg-[#FFFBEB] border border-[#FDE68A] rounded-lg flex flex-wrap items-start justify-between gap-3 text-[12.5px] text-[#92400E]"
+                  >
+                    <div className="flex items-start gap-2.5 flex-1 min-w-[240px]">
+                      <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-[#B45309]" />
+                      <div className="space-y-1">
+                        <p className="font-semibold text-[#78350F]">
+                          {registryMissing.length} older offer{registryMissing.length === 1 ? '' : 's'} found in the verification registry without a full email copy in this database:
+                        </p>
+                        <p className="leading-relaxed">
+                          {registryMissing
+                            .slice(0, 12)
+                            .map((r) => `${r.offerRef} (${r.recipientName}${r.maskedEmail ? ` · ${r.maskedEmail}` : ''})`)
+                            .join(', ')}
+                          {registryMissing.length > 12 ? ` and ${registryMissing.length - 12} more` : ''}.
+                        </p>
+                        <p className="text-[11.5px] text-[#92400E]/90">
+                          If those were added on another browser or device before cloud sync was published, open OfferDesk on that browser once to auto-sync them, or add their name and email below.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDismissedRegistryBanner(true)}
+                      className="text-[11.5px] font-medium text-[#78350F] hover:text-[#451A03] px-2 py-1 rounded hover:bg-[#FEF3C7] cursor-pointer whitespace-nowrap"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                )}
+                <InternsView
                 interns={displayedInterns}
                 template={template}
                 loading={dataLoading}
@@ -2768,6 +2900,7 @@ export default function App() {
                 }}
                 onToggleBlockIntern={handleToggleBlockIntern}
               />
+              </>
             )}
 
             {view === 'builder' && (

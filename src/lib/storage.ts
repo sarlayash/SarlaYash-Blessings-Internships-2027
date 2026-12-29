@@ -4,6 +4,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   increment,
   limit,
   onSnapshot,
@@ -33,6 +34,7 @@ import {
   titleCaseName,
 } from './defaults';
 import { buildVerificationPayload } from './verification';
+import { getDeterministicInternDocId, isSyntheticInternId } from './internMerge';
 import { ADMIN_EMAIL, db, formatFirestoreError, OperationType } from './firebase';
 
 const LOGO_STORAGE_PREFIX = 'offerdesk_logo_';
@@ -205,15 +207,18 @@ export function subscribeActivity(
   onError: (error: unknown) => void
 ): () => void {
   const path = `users/${uid}/activity`;
-  const q = query(activityCollectionRef(uid), orderBy('createdAt', 'desc'), limit(120));
+  // Read without orderBy so older entries missing `createdAt` are still recovered; sort client-side
+  const q = query(activityCollectionRef(uid), limit(500));
 
   return onSnapshot(
     q,
     (snapshot) => {
-      const rows: ActivityEntry[] = snapshot.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<ActivityEntry, 'id'>),
-      }));
+      const rows: ActivityEntry[] = snapshot.docs
+        .map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ActivityEntry, 'id'>),
+        }))
+        .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
       onData(rows);
     },
     (error) => {
@@ -231,48 +236,68 @@ export async function addInternsBatch(
   if (entries.length === 0) return [];
   const path = `users/${uid}/interns`;
 
+  // Deduplicate incoming batch by lowercase email before starting the transaction
+  const seenEmails = new Set<string>();
+  const normalizedEntries = entries
+    .map((entry) => ({
+      name: titleCaseName(entry.name).slice(0, 120),
+      email: entry.email.trim().toLowerCase().slice(0, 180),
+    }))
+    .filter((entry) => {
+      if (!entry.name || !entry.email || seenEmails.has(entry.email)) return false;
+      seenEmails.add(entry.email);
+      return true;
+    });
+
+  if (normalizedEntries.length === 0) return [];
+
   try {
-    // Atomically reserve a contiguous block of offer reference numbers
-    const startSeq = await runTransaction(db, async (tx) => {
+    const now = Date.now();
+    const issueDate = getTodayIso();
+
+    // Atomically skip any deterministic doc ID that already exists (prevents cross-device duplicates)
+    // and reserve contiguous offer reference numbers only for truly new interns.
+    const created = await runTransaction(db, async (tx) => {
       const tRef = templateDocRef(uid);
       const tSnap = await tx.get(tRef);
+      const refsAndEntries = normalizedEntries.map((entry) => {
+        const docId = getDeterministicInternDocId(entry.email);
+        return { entry, docRef: doc(internsCollectionRef(uid), docId), docId };
+      });
+
+      const existingSnaps = await Promise.all(refsAndEntries.map(({ docRef }) => tx.get(docRef)));
+      const trulyNew = refsAndEntries.filter((_, idx) => !existingSnaps[idx].exists());
+      if (trulyNew.length === 0) return [] as InternRecord[];
+
       const currentSeq = tSnap.exists()
         ? Number((tSnap.data() as Partial<OfferTemplate>).nextSequence) || 1
         : Number(template.nextSequence) || 1;
-      const nextSeq = currentSeq + entries.length;
+      const nextSeq = currentSeq + trulyNew.length;
       if (tSnap.exists()) {
-        tx.update(tRef, { nextSequence: nextSeq, updatedAt: Date.now() });
+        tx.update(tRef, { nextSequence: nextSeq, updatedAt: now });
       } else {
         tx.set(tRef, sanitizeTemplateForFirestore({ ...template, nextSequence: nextSeq }));
       }
-      return currentSeq;
+
+      const records: InternRecord[] = [];
+      trulyNew.forEach(({ entry, docRef, docId }, idx) => {
+        const offerRef = formatOfferRef(template.offerPrefix, currentSeq + idx);
+        const payload: Omit<InternRecord, 'id'> = {
+          name: entry.name,
+          email: entry.email,
+          offerRef,
+          status: 'ready',
+          issueDate,
+          downloadCount: 0,
+          createdAt: now + idx,
+          updatedAt: now + idx,
+        };
+        tx.set(docRef, payload);
+        records.push({ id: docId, ...payload });
+      });
+
+      return records;
     });
-
-    const now = Date.now();
-    const issueDate = getTodayIso();
-    const created: InternRecord[] = [];
-    const batch = writeBatch(db);
-
-    entries.forEach((entry, idx) => {
-      const newRef = doc(internsCollectionRef(uid));
-      const cleanName = titleCaseName(entry.name).slice(0, 120);
-      const cleanEmail = entry.email.trim().toLowerCase().slice(0, 180);
-      const offerRef = formatOfferRef(template.offerPrefix, startSeq + idx);
-      const payload: Omit<InternRecord, 'id'> = {
-        name: cleanName,
-        email: cleanEmail,
-        offerRef,
-        status: 'ready',
-        issueDate,
-        downloadCount: 0,
-        createdAt: now + idx,
-        updatedAt: now + idx,
-      };
-      batch.set(newRef, payload);
-      created.push({ id: newRef.id, ...payload });
-    });
-
-    await batch.commit();
 
     if (created.length === 1) {
       await logActivity(uid, 'intern_added', `Added ${created[0].name} (${created[0].offerRef})`, {
@@ -280,7 +305,7 @@ export async function addInternsBatch(
         internEmail: created[0].email,
         offerRef: created[0].offerRef,
       });
-    } else {
+    } else if (created.length > 1) {
       await logActivity(
         uid,
         'bulk_imported',
@@ -753,13 +778,10 @@ export async function restoreInternsToCloud(
     chunk.forEach((item) => {
       const cleanId =
         item.id &&
-        !item.id.startsWith('local_') &&
-        !item.id.startsWith('shared_') &&
+        !isSyntheticInternId(item.id) &&
         /^[A-Za-z0-9_-]{1,128}$/.test(item.id)
           ? item.id
-          : `rec_${item.email.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 80)}_${
-              (item.offerRef || 'ref').replace(/[^A-Za-z0-9_-]/g, '')
-            }`.slice(0, 128);
+          : getDeterministicInternDocId(item.email);
       const docRef = doc(db, 'users', uid, 'interns', cleanId);
       const payload = stripUndefined({
         ...item,
@@ -777,6 +799,49 @@ export async function restoreInternsToCloud(
     await batch.commit();
   }
   return restored;
+}
+
+/**
+ * Fetches all offer_registry records for the admin so any offer issued in another
+ * browser/session without a full local record can still be flagged honestly.
+ */
+export async function fetchOfferRegistryForAdmin(): Promise<OfferRegistryRecord[]> {
+  try {
+    const snap = await getDocs(collection(db, 'offer_registry'));
+    return snap.docs.map((d) => ({
+      ...(d.data() as OfferRegistryRecord),
+      offerRef: ((d.data() as OfferRegistryRecord).offerRef || d.id).trim(),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Admin-only real-time listener over all notifications (including outbound `offer_issued` / `offer_sent`)
+ * so previously issued interns can be recovered even if `users/{uid}/interns` was cleared or unsynced.
+ */
+export function subscribeAllNotificationsForAdmin(
+  onData: (notifications: AppNotification[]) => void,
+  onError: (error: unknown) => void
+): () => void {
+  const path = 'notifications';
+  return onSnapshot(
+    query(notificationsCollectionRef(), limit(500)),
+    (snapshot) => {
+      const rows = snapshot.docs
+        .map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<AppNotification, 'id'>),
+        }))
+        .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+      onData(rows);
+    },
+    (error) => {
+      console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.LIST, path)));
+      onError(error);
+    }
+  );
 }
 
 export async function updateSharedOfferByLearner(

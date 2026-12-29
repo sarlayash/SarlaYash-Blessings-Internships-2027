@@ -12,7 +12,9 @@ import {
 import { buildOfferPdfDoc } from '../src/lib/pdfGenerator';
 import {
   dedupeNewInternEntries,
+  extractInternsFromHistory,
   findDuplicateInternByEmail,
+  getDeterministicInternDocId,
   mergeAllInternSources,
 } from '../src/lib/internMerge';
 import {
@@ -20,7 +22,12 @@ import {
   createQrMatrix,
   verifyOfferToken,
 } from '../src/lib/verification';
-import type { InternRecord, SharedOfferRecord } from '../src/types';
+import type {
+  ActivityEntry,
+  AppNotification,
+  InternRecord,
+  SharedOfferRecord,
+} from '../src/types';
 
 const SAMPLE_INTERN: InternRecord = {
   id: 'test-intern-1',
@@ -361,5 +368,120 @@ test('findDuplicateInternByEmail and dedupeNewInternEntries prevent duplicate em
   assert.match(drawerSource, /Edit Details/);
   assert.match(drawerSource, /findDuplicateInternByEmail/);
 });
+
+test('getDeterministicInternDocId and extractInternsFromHistory recover missing offers safely', () => {
+  // Stable, normalized, Firestore-rule-safe IDs without separator collisions
+  const idA = getDeterministicInternDocId('  A.B@Example.com ');
+  const idB = getDeterministicInternDocId('a.b@example.com');
+  const idC = getDeterministicInternDocId('a_b@example.com');
+  assert.equal(idA, idB);
+  assert.notEqual(idA, idC);
+  assert.match(idA, /^[A-Za-z0-9_-]{1,128}$/);
+
+  const activity: ActivityEntry[] = [
+    {
+      id: 'act_1',
+      action: 'intern_added',
+      summary: 'Added Kabir Rao (SYB-2027-0004)',
+      internName: 'Kabir Rao',
+      internEmail: 'kabir@example.com',
+      offerRef: 'SYB-2027-0004',
+      createdAt: 1700000004000,
+    },
+    {
+      id: 'act_2',
+      action: 'marked_sent',
+      summary: 'Sent to Kabir Rao',
+      internName: 'Kabir Rao',
+      internEmail: 'kabir@example.com',
+      offerRef: 'SYB-2027-0004',
+      createdAt: 1700000005000,
+    },
+    {
+      id: 'act_del_1',
+      action: 'intern_added',
+      summary: 'Added Deleted User',
+      internName: 'Deleted User',
+      internEmail: 'gone@example.com',
+      offerRef: 'SYB-2027-0005',
+      createdAt: 1700000001000,
+    },
+    {
+      id: 'act_del_2',
+      action: 'intern_deleted',
+      summary: 'Removed Deleted User',
+      internEmail: 'gone@example.com',
+      offerRef: 'SYB-2027-0005',
+      createdAt: 1700000009000,
+    },
+  ];
+
+  const notifications: AppNotification[] = [
+    // Admin-issued notification for an intern missing from `users/{uid}/interns` & `offers`
+    {
+      id: 'notif_1',
+      recipientEmail: 'ananya.verma@example.com',
+      recipientRole: 'learner',
+      actorEmail: 'kapilnarula27july@gmail.com',
+      actorName: 'SarlaYash Admin',
+      type: 'offer_issued',
+      title: 'Your offer letter (SYB-2027-0006) is ready',
+      message: 'Ready to view.',
+      offerRef: 'SYB-2027-0006',
+      read: false,
+      createdAt: 1700000006000,
+    },
+    // Uninvited Google sign-in WITHOUT offerRef must NOT be auto-added as an intern
+    {
+      id: 'notif_2',
+      recipientEmail: 'kapilnarula27july@gmail.com',
+      recipientRole: 'admin',
+      actorEmail: 'random.visitor@example.com',
+      actorName: 'Random Visitor',
+      type: 'learner_signin',
+      title: 'Uninvited Google sign-in',
+      message: 'Opened portal.',
+      read: false,
+      createdAt: 1700000007000,
+    },
+  ];
+
+  const recovered = extractInternsFromHistory({
+    activity,
+    notifications,
+    deletedEmails: new Set(),
+    adminEmail: 'kapilnarula27july@gmail.com',
+  });
+
+  const emails = recovered.map((r) => r.email).sort();
+  assert.deepEqual(emails, ['ananya.verma@example.com', 'kabir@example.com']);
+
+  const kabir = recovered.find((r) => r.email === 'kabir@example.com');
+  assert.equal(kabir?.name, 'Kabir Rao');
+  assert.equal(kabir?.offerRef, 'SYB-2027-0004');
+  assert.equal(kabir?.status, 'sent');
+  assert.ok(kabir?.id.startsWith('history_'));
+
+  const ananya = recovered.find((r) => r.email === 'ananya.verma@example.com');
+  assert.equal(ananya?.name, 'Ananya Verma');
+  assert.equal(ananya?.offerRef, 'SYB-2027-0006');
+
+  // Verify live SecurityView lookup and transactional deterministic IDs
+  const securitySource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/SecurityView.tsx'),
+    'utf8'
+  );
+  assert.match(securitySource, /internsByEmail/);
+  assert.match(securitySource, /linkedIntern\?\.offerRef/);
+
+  const storageSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/lib/storage.ts'),
+    'utf8'
+  );
+  assert.match(storageSource, /getDeterministicInternDocId/);
+  assert.match(storageSource, /subscribeAllNotificationsForAdmin/);
+  assert.match(storageSource, /fetchOfferRegistryForAdmin/);
+});
+
 
 
