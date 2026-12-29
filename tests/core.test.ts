@@ -10,7 +10,11 @@ import {
   resolveOfferForIntern,
 } from '../src/lib/defaults';
 import { buildOfferPdfDoc } from '../src/lib/pdfGenerator';
-import { mergeAllInternSources } from '../src/lib/internMerge';
+import {
+  dedupeNewInternEntries,
+  findDuplicateInternByEmail,
+  mergeAllInternSources,
+} from '../src/lib/internMerge';
 import {
   buildVerificationUrl,
   createQrMatrix,
@@ -301,4 +305,61 @@ test('mergeAllInternSources retains cloud, shared-offer, and cached interns unti
   const missingEmails = result.missingFromCloud.map((i) => i.email).sort();
   assert.deepEqual(missingEmails, ['aarav@example.com', 'meera@example.com']);
 });
+
+test('findDuplicateInternByEmail and dedupeNewInternEntries prevent duplicate email IDs', () => {
+  const existing: InternRecord[] = [
+    { ...SAMPLE_INTERN, id: 'id-1', name: 'Aarav Sharma', email: 'aarav@example.com' },
+    { ...SAMPLE_INTERN, id: 'id-2', name: 'Meera Nair', email: 'Meera@Example.com' },
+  ];
+
+  // Case-insensitive and trimmed duplicate match
+  assert.equal(findDuplicateInternByEmail(existing, '  AARAV@EXAMPLE.COM ')?.id, 'id-1');
+  // Editing the same record with its own email is allowed
+  assert.equal(findDuplicateInternByEmail(existing, 'aarav@example.com', 'id-1'), null);
+  // Editing a record to another intern's email is rejected
+  assert.equal(findDuplicateInternByEmail(existing, 'meera@example.com', 'id-1')?.id, 'id-2');
+  // Brand new email returns null
+  assert.equal(findDuplicateInternByEmail(existing, 'newuser@example.com'), null);
+
+  // Batch deduplication skips both existing emails and intra-batch duplicates
+  const deduped = dedupeNewInternEntries(
+    [
+      { name: 'Duplicate Existing', email: 'MEERA@example.com' },
+      { name: 'Rohan Gupta', email: 'rohan@example.com' },
+      { name: 'Duplicate Rohan', email: '  Rohan@Example.COM  ' },
+      { name: '   ', email: 'noname@example.com' },
+      { name: 'Priya Verma', email: 'priya@example.com' },
+    ],
+    existing
+  );
+  assert.equal(deduped.skippedCount, 3);
+  assert.deepEqual(deduped.unique, [
+    { name: 'Rohan Gupta', email: 'rohan@example.com' },
+    { name: 'Priya Verma', email: 'priya@example.com' },
+  ]);
+
+  // Verify UI entry points wire Add to List & View/Edit handlers
+  const securitySource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/SecurityView.tsx'),
+    'utf8'
+  );
+  assert.match(securitySource, /Add to List/);
+  assert.match(securitySource, /View \/ Edit/);
+  assert.match(securitySource, /Add &amp; Issue|Add & Issue/);
+
+  const notifSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/NotificationsView.tsx'),
+    'utf8'
+  );
+  assert.match(notifSource, /Add to List/);
+  assert.match(notifSource, /In List · Edit/);
+
+  const drawerSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/InternDetailDrawer.tsx'),
+    'utf8'
+  );
+  assert.match(drawerSource, /Edit Details/);
+  assert.match(drawerSource, /findDuplicateInternByEmail/);
+});
+
 

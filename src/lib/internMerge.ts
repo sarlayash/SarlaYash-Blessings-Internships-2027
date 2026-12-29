@@ -196,3 +196,52 @@ export function mergeAllInternSources(params: {
 
   return { merged, missingFromCloud };
 }
+
+/**
+ * Returns an existing intern whose normalized email matches `email`,
+ * optionally excluding a specific record ID (used when editing an existing row).
+ */
+export function findDuplicateInternByEmail(
+  list: InternRecord[],
+  email: string,
+  excludeId?: string
+): InternRecord | null {
+  const cleanEmail = normalizeEmail(email);
+  if (!cleanEmail) return null;
+  return (
+    list.find(
+      (item) =>
+        normalizeEmail(item.email) === cleanEmail &&
+        (!excludeId || item.id !== excludeId)
+    ) || null
+  );
+}
+
+/**
+ * Deduplicates incoming bulk/paste entries against both existing interns
+ * and earlier rows within the same batch (trimmed, case-insensitive).
+ */
+export function dedupeNewInternEntries(
+  entries: Array<{ name: string; email: string }>,
+  existing: InternRecord[]
+): { unique: Array<{ name: string; email: string }>; skippedCount: number } {
+  const seen = new Set(
+    existing.map((item) => normalizeEmail(item.email)).filter(Boolean)
+  );
+  const unique: Array<{ name: string; email: string }> = [];
+  let skippedCount = 0;
+
+  for (const entry of entries) {
+    const cleanEmail = normalizeEmail(entry.email);
+    const cleanName = (entry.name || '').trim();
+    if (!cleanEmail || !cleanName || seen.has(cleanEmail)) {
+      skippedCount += 1;
+      continue;
+    }
+    seen.add(cleanEmail);
+    unique.push({ name: cleanName, email: cleanEmail });
+  }
+
+  return { unique, skippedCount };
+}
+

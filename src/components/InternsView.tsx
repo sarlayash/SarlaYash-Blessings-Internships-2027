@@ -29,7 +29,7 @@ interface InternsViewProps {
   template: OfferTemplate;
   loading: boolean;
   blockedEmails: Set<string>;
-  onQuickAdd: (name: string, email: string) => Promise<void>;
+  onQuickAdd: (name: string, email: string) => Promise<boolean | void>;
   onOpenBulkModal: () => void;
   onSelectIntern: (intern: InternRecord) => void;
   onDownloadPdf: (intern: InternRecord) => Promise<void>;
@@ -149,9 +149,11 @@ export const InternsView: React.FC<InternsViewProps> = ({
     setFormError(null);
     setAdding(true);
     try {
-      await onQuickAdd(cleanName, cleanEmail);
-      setName('');
-      setEmail('');
+      const added = await onQuickAdd(cleanName, cleanEmail);
+      if (added !== false) {
+        setName('');
+        setEmail('');
+      }
     } finally {
       setAdding(false);
     }

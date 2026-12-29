@@ -8,10 +8,12 @@ import {
   Eye,
   Mail,
   MessageSquare,
+  Pencil,
   Send,
   ShieldCheck,
   Unlock,
   UserCheck,
+  UserPlus,
 } from 'lucide-react';
 import {
   ADMIN_NOTIFICATION_EMAILS,
@@ -20,16 +22,19 @@ import {
   formatShortDateTime,
 } from '../lib/defaults';
 import { ADMIN_EMAIL } from '../lib/firebase';
-import { AppNotification, NotificationType } from '../types';
+import { AppNotification, InternRecord, NotificationType } from '../types';
 
 interface NotificationsViewProps {
   notifications: AppNotification[];
+  interns?: InternRecord[];
   loading: boolean;
   blockedEmails: Set<string>;
   onMarkRead: (notifId: string) => void;
   onMarkAllRead: () => void;
   onBlockUser: (email: string, name?: string, reason?: string) => void;
   onUnblockUser: (email: string) => void;
+  onAddToList?: (name: string, email: string) => Promise<boolean | void>;
+  onOpenIntern?: (email: string) => void;
   onOpenSecurity: () => void;
 }
 
@@ -90,20 +95,65 @@ const TYPE_META: Record<NotificationType, { label: string; icon: React.ReactNode
 
 export const NotificationsView: React.FC<NotificationsViewProps> = ({
   notifications,
+  interns = [],
   loading,
   blockedEmails,
   onMarkRead,
   onMarkAllRead,
   onBlockUser,
   onUnblockUser,
+  onAddToList,
+  onOpenIntern,
   onOpenSecurity,
 }) => {
   const [filter, setFilter] = useState<FilterKey>('all');
+  const [addingNotifId, setAddingNotifId] = useState<string | null>(null);
+  const [draftName, setDraftName] = useState('');
+  const [addError, setAddError] = useState<string | null>(null);
+  const [addingBusy, setAddingBusy] = useState(false);
+
+  const issuedEmails = useMemo(
+    () => new Set(interns.map((i) => i.email.trim().toLowerCase())),
+    [interns]
+  );
 
   const unreadCount = useMemo(
     () => notifications.filter((n) => !n.read).length,
     [notifications]
   );
+
+  const openInlineAdd = (notif: AppNotification) => {
+    setAddingNotifId(notif.id);
+    const cleanActorEmail = (notif.actorEmail || '').trim().toLowerCase();
+    const initial = (notif.actorName || '').trim();
+    setDraftName(initial.toLowerCase() === cleanActorEmail ? '' : initial);
+    setAddError(null);
+  };
+
+  const cancelInlineAdd = () => {
+    setAddingNotifId(null);
+    setDraftName('');
+    setAddError(null);
+  };
+
+  const submitInlineAdd = async (actorEmail: string) => {
+    if (!onAddToList) return;
+    const cleanName = draftName.trim();
+    if (!cleanName) {
+      setAddError('Enter the intern’s full name before adding.');
+      return;
+    }
+    setAddError(null);
+    setAddingBusy(true);
+    try {
+      const ok = await onAddToList(cleanName, actorEmail);
+      if (ok !== false) {
+        cancelInlineAdd();
+      }
+    } finally {
+      setAddingBusy(false);
+    }
+  };
 
   const filtered = useMemo(() => {
     return notifications.filter((n) => {
@@ -247,83 +297,157 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
           <ul className="divide-y divide-[#F1F5F9]">
             {filtered.map((n) => {
               const meta = TYPE_META[n.type] || TYPE_META.offer_viewed;
+              const actorEmail = (n.actorEmail || '').trim().toLowerCase();
+              const isLearnerActor = Boolean(actorEmail && actorEmail !== ADMIN_EMAIL);
+              const isBlocked = isLearnerActor && blockedEmails.has(actorEmail);
+              const isIssued = isLearnerActor && issuedEmails.has(actorEmail);
+              const isAdding = addingNotifId === n.id;
+
               return (
                 <li
                   key={n.id}
-                  className={`px-4 sm:px-5 py-4 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 sm:gap-4 transition-colors ${
+                  className={`px-4 sm:px-5 py-4 space-y-3 transition-colors ${
                     !n.read ? 'bg-[#F8FAFC]' : 'bg-white'
                   }`}
                 >
-                  <div className="flex items-start gap-3 min-w-0">
-                    <div className="mt-0.5 shrink-0">{meta.icon}</div>
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        {!n.read && (
-                          <span
-                            className="w-2 h-2 rounded-full bg-[#7F1D1D] shrink-0"
-                            aria-label="Unread"
-                          />
-                        )}
-                        <span className="text-[13.5px] font-semibold text-[#0F172A]">
-                          {n.title}
-                        </span>
-                        <span className={`text-[11.5px] font-medium ${meta.tone}`}>
-                          {meta.label}
-                        </span>
-                        {n.offerRef && (
-                          <span className="font-mono text-[11px] text-[#64748B]">
-                            {n.offerRef}
+                  <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 sm:gap-4">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="mt-0.5 shrink-0">{meta.icon}</div>
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          {!n.read && (
+                            <span
+                              className="w-2 h-2 rounded-full bg-[#7F1D1D] shrink-0"
+                              aria-label="Unread"
+                            />
+                          )}
+                          <span className="text-[13.5px] font-semibold text-[#0F172A]">
+                            {n.title}
                           </span>
-                        )}
+                          <span className={`text-[11.5px] font-medium ${meta.tone}`}>
+                            {meta.label}
+                          </span>
+                          {n.offerRef && (
+                            <span className="font-mono text-[11px] text-[#64748B]">
+                              {n.offerRef}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[13px] text-[#334155] leading-relaxed">{n.message}</p>
+                        <div className="text-[11.5px] text-[#64748B] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span className="font-medium text-[#475569]">{n.actorName}</span>
+                          <span className="font-mono break-all">{n.actorEmail}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular-nums">{formatShortDateTime(n.createdAt)}</span>
+                        </div>
                       </div>
-                      <p className="text-[13px] text-[#334155] leading-relaxed">{n.message}</p>
-                      <div className="text-[11.5px] text-[#64748B] flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <span className="font-medium text-[#475569]">{n.actorName}</span>
-                        <span className="font-mono break-all">{n.actorEmail}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="tabular-nums">{formatShortDateTime(n.createdAt)}</span>
-                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center sm:justify-end gap-1.5 pl-7 sm:pl-0 shrink-0">
+                      {isLearnerActor && !isBlocked && isIssued && onOpenIntern && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenIntern(actorEmail)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium text-[#1E3A8A] bg-[#EFF6FF] border border-[#BFDBFE] rounded hover:bg-[#DBEAFE] cursor-pointer whitespace-nowrap"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          In List · Edit
+                        </button>
+                      )}
+                      {isLearnerActor && !isBlocked && !isIssued && onAddToList && (
+                        <button
+                          type="button"
+                          onClick={() => (isAdding ? cancelInlineAdd() : openInlineAdd(n))}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium text-white bg-[#0F172A] rounded hover:bg-[#1E293B] cursor-pointer whitespace-nowrap"
+                        >
+                          <UserPlus className="w-3 h-3" />
+                          {isAdding ? 'Close' : 'Add to List'}
+                        </button>
+                      )}
+                      {isLearnerActor &&
+                        (isBlocked ? (
+                          <button
+                            type="button"
+                            onClick={() => onUnblockUser(n.actorEmail)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium text-[#15803D] bg-[#F0FDF4] border border-[#BBF7D0] rounded hover:bg-[#DCFCE7] cursor-pointer whitespace-nowrap"
+                          >
+                            <Unlock className="w-3 h-3" />
+                            Unblock
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onBlockUser(
+                                n.actorEmail,
+                                n.actorName,
+                                `Blocked from alert: ${n.title}`
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded hover:bg-[#FEE2E2] cursor-pointer whitespace-nowrap"
+                          >
+                            <Ban className="w-3 h-3" />
+                            Block
+                          </button>
+                        ))}
+                      {!n.read && (
+                        <button
+                          type="button"
+                          onClick={() => onMarkRead(n.id)}
+                          className="px-2.5 py-1 text-[11.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded hover:bg-[#F1F5F9] cursor-pointer whitespace-nowrap"
+                        >
+                          Mark Read
+                        </button>
+                      )}
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center sm:justify-end gap-1.5 pl-7 sm:pl-0 shrink-0">
-                    {n.actorEmail &&
-                      n.actorEmail.trim().toLowerCase() !== ADMIN_EMAIL &&
-                      (blockedEmails.has(n.actorEmail.trim().toLowerCase()) ? (
+                  {isAdding && !isBlocked && !isIssued && onAddToList && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void submitInlineAdd(actorEmail);
+                      }}
+                      className="ml-0 sm:ml-7 p-3 bg-white border border-[#CBD5E1] rounded-md flex flex-col sm:flex-row sm:items-center gap-2.5"
+                    >
+                      <div className="flex-1 min-w-0">
+                        <label className="sr-only">Full name for {actorEmail}</label>
+                        <input
+                          type="text"
+                          autoFocus
+                          value={draftName}
+                          onChange={(e) => {
+                            setDraftName(e.target.value);
+                            if (addError) setAddError(null);
+                          }}
+                          placeholder="Edit full name before issuing offer letter"
+                          className="w-full h-[38px] px-3 text-[16px] sm:text-[13px] bg-[#F8FAFC] border border-[#CBD5E1] rounded-md text-[#0F172A] focus:bg-white focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="submit"
+                          disabled={addingBusy}
+                          className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 h-[38px] px-3.5 text-[12.5px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                        >
+                          <UserPlus className="w-3.5 h-3.5" />
+                          {addingBusy ? 'Adding…' : 'Add & Issue'}
+                        </button>
                         <button
                           type="button"
-                          onClick={() => onUnblockUser(n.actorEmail)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium text-[#15803D] bg-[#F0FDF4] border border-[#BBF7D0] rounded hover:bg-[#DCFCE7] cursor-pointer whitespace-nowrap"
+                          onClick={cancelInlineAdd}
+                          className="h-[38px] px-3 text-[12.5px] font-medium text-[#475569] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F1F5F9] cursor-pointer whitespace-nowrap"
                         >
-                          <Unlock className="w-3 h-3" />
-                          Unblock
+                          Cancel
                         </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onBlockUser(
-                              n.actorEmail,
-                              n.actorName,
-                              `Blocked from alert: ${n.title}`
-                            )
-                          }
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded hover:bg-[#FEE2E2] cursor-pointer whitespace-nowrap"
-                        >
-                          <Ban className="w-3 h-3" />
-                          Block
-                        </button>
-                      ))}
-                    {!n.read && (
-                      <button
-                        type="button"
-                        onClick={() => onMarkRead(n.id)}
-                        className="px-2.5 py-1 text-[11.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded hover:bg-[#F1F5F9] cursor-pointer whitespace-nowrap"
-                      >
-                        Mark Read
-                      </button>
-                    )}
-                  </div>
+                      </div>
+                      {addError && (
+                        <p className="text-[12px] text-[#B91C1C] sm:w-full" role="alert">
+                          {addError}
+                        </p>
+                      )}
+                    </form>
+                  )}
                 </li>
               );
             })}

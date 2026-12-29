@@ -16,16 +16,19 @@ import {
   buildGmailComposeHref,
   buildMailtoHref,
   DURATION_PRESETS,
+  EMAIL_REGEX,
   formatShortDateTime,
   resolveOfferForIntern,
 } from '../lib/defaults';
 import { ADMIN_EMAIL } from '../lib/firebase';
+import { findDuplicateInternByEmail } from '../lib/internMerge';
 import { getOfferPdfFilename } from '../lib/pdfGenerator';
 import { InternRecord, OfferTemplate } from '../types';
 import { OfferLetterPreview } from './OfferLetterPreview';
 
 interface InternDetailDrawerProps {
   intern: InternRecord | null;
+  existingInterns?: InternRecord[];
   template: OfferTemplate;
   isBlocked: boolean;
   onClose: () => void;
@@ -34,7 +37,7 @@ interface InternDetailDrawerProps {
   onSaveOverrides: (
     internId: string,
     updates: Partial<Omit<InternRecord, 'id'>>
-  ) => Promise<void>;
+  ) => Promise<boolean | void>;
   onRequestDelete: (intern: InternRecord) => void;
   onToggleBlock: (intern: InternRecord, block: boolean) => void;
   onEmailAction: (intern: InternRecord, channel: 'mailto' | 'gmail' | 'copy_body' | 'copy_subject') => void;
@@ -42,6 +45,7 @@ interface InternDetailDrawerProps {
 
 export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
   intern,
+  existingInterns = [],
   template,
   isBlocked,
   onClose,
@@ -55,6 +59,7 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
   const [tab, setTab] = useState<'preview' | 'email' | 'customize'>('preview');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -79,6 +84,7 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
     setStipendOverride(intern.stipendOverride || '');
     setStartDateOverride(intern.startDateOverride || '');
     setCustomNote(intern.customNote || '');
+    setFormError(null);
     setTab('preview');
   }, [intern?.id]);
 
@@ -117,11 +123,31 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanName = name.trim();
+    const cleanEmail = email.trim().toLowerCase();
+
+    if (!cleanName) {
+      setFormError('Full name cannot be empty.');
+      return;
+    }
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      setFormError('Enter a valid email address.');
+      return;
+    }
+    const duplicate = findDuplicateInternByEmail(existingInterns, cleanEmail, intern.id);
+    if (duplicate) {
+      setFormError(
+        `${cleanEmail} already belongs to ${duplicate.name} (${duplicate.offerRef}). Duplicate email IDs are not allowed.`
+      );
+      return;
+    }
+
+    setFormError(null);
     setSaving(true);
     try {
-      await onSaveOverrides(intern.id, {
-        name: name.trim() || intern.name,
-        email: email.trim().toLowerCase() || intern.email,
+      const ok = await onSaveOverrides(intern.id, {
+        name: cleanName,
+        email: cleanEmail,
         roleOverride: roleOverride.trim(),
         departmentOverride: departmentOverride.trim(),
         durationOverride: durationOverride.trim(),
@@ -131,6 +157,9 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
         startDateOverride: startDateOverride.trim(),
         customNote: customNote.trim(),
       });
+      if (ok === false) {
+        setFormError('Could not save changes. Please verify the name and email are unique.');
+      }
     } finally {
       setSaving(false);
     }
@@ -207,7 +236,7 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
               [
                 ['preview', 'Offer Letter'],
                 ['email', 'Email Draft'],
-                ['customize', 'Customize Details'],
+                ['customize', 'Edit Details'],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -442,6 +471,15 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
                 </p>
               </div>
 
+              {formError && (
+                <div
+                  role="alert"
+                  className="px-3.5 py-2.5 text-[12.5px] text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-md"
+                >
+                  {formError}
+                </div>
+              )}
+
               <div className="grid sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-[12.5px] font-medium text-[#334155] mb-1">Full Name</label>
@@ -449,8 +487,11 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
                     type="text"
                     required
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    className="w-full px-3 py-2 text-[13.5px] border border-[#CBD5E1] rounded-md focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      if (formError) setFormError(null);
+                    }}
+                    className="w-full px-3 py-2 text-[16px] sm:text-[13.5px] border border-[#CBD5E1] rounded-md focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
                   />
                 </div>
                 <div>
@@ -459,8 +500,11 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
                     type="email"
                     required
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3 py-2 text-[13.5px] border border-[#CBD5E1] rounded-md focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (formError) setFormError(null);
+                    }}
+                    className="w-full px-3 py-2 text-[16px] sm:text-[13.5px] border border-[#CBD5E1] rounded-md focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
                   />
                 </div>
                 <div>

@@ -4,8 +4,10 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Pencil,
   ShieldCheck,
   Unlock,
+  UserPlus,
   UserX,
 } from 'lucide-react';
 import { EMAIL_REGEX, formatShortDateTime } from '../lib/defaults';
@@ -20,6 +22,8 @@ interface SecurityViewProps {
   rulesCopied: boolean;
   onBlockEmail: (email: string, name?: string, reason?: string) => Promise<void>;
   onUnblockEmail: (email: string) => Promise<void>;
+  onAddToList?: (name: string, email: string) => Promise<boolean | void>;
+  onOpenIntern?: (email: string) => void;
   onCopyRules: () => void;
 }
 
@@ -30,6 +34,8 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
   rulesCopied,
   onBlockEmail,
   onUnblockEmail,
+  onAddToList,
+  onOpenIntern,
   onCopyRules,
 }) => {
   const { isMobileMode } = useDeviceMode();
@@ -39,6 +45,10 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [busyEmail, setBusyEmail] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [addingEmail, setAddingEmail] = useState<string | null>(null);
+  const [draftName, setDraftName] = useState('');
+  const [addError, setAddError] = useState<string | null>(null);
+  const [addingBusy, setAddingBusy] = useState(false);
 
   const blockedSet = useMemo(
     () => new Set(blockedUsers.map((b) => b.email.trim().toLowerCase())),
@@ -131,6 +141,37 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
       }
     } finally {
       setBusyEmail(null);
+    }
+  };
+
+  const openInlineAdd = (actorEmail: string, actorName: string) => {
+    setAddingEmail(actorEmail);
+    setDraftName(actorName === actorEmail ? '' : actorName);
+    setAddError(null);
+  };
+
+  const cancelInlineAdd = () => {
+    setAddingEmail(null);
+    setDraftName('');
+    setAddError(null);
+  };
+
+  const submitInlineAdd = async (actorEmail: string) => {
+    if (!onAddToList) return;
+    const cleanName = draftName.trim();
+    if (!cleanName) {
+      setAddError('Enter the intern’s full name before adding.');
+      return;
+    }
+    setAddError(null);
+    setAddingBusy(true);
+    try {
+      const ok = await onAddToList(cleanName, actorEmail);
+      if (ok !== false) {
+        cancelInlineAdd();
+      }
+    } finally {
+      setAddingBusy(false);
     }
   };
 
@@ -320,7 +361,7 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
             Recent Learner Sign-Ins &amp; Access ({recentActors.length})
           </h2>
           <p className="text-[12px] text-[#64748B] mt-0.5">
-            Spot any uninvited or suspicious Google accounts that opened your link and block them in one click.
+            Review new Google sign-ins, edit names and add approved users to your list to issue offer letters, or block uninvited accounts in one click.
           </p>
         </div>
 
@@ -332,6 +373,7 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
           <ul className="divide-y divide-[#E2E8F0]">
             {recentActors.map((actor) => {
               const isBlocked = blockedSet.has(actor.email);
+              const isAdding = addingEmail === actor.email;
               return (
                 <li key={actor.email} className="p-4 space-y-2.5 bg-white">
                   <div className="flex items-start justify-between gap-3">
@@ -371,7 +413,7 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
                         Issued{actor.offerRef ? ` · ${actor.offerRef}` : ''}
                       </span>
                     ) : (
-                      <span className="font-medium text-[#B45309]">No offer (Uninvited)</span>
+                      <span className="font-medium text-[#B45309]">New sign-up (Not in list)</span>
                     )}
                     <span className="text-[#94A3B8]">·</span>
                     <span className="text-[#475569]">{actor.lastEvent}</span>
@@ -379,6 +421,77 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
                   <div className="text-[11px] text-[#94A3B8] tabular-nums">
                     Last seen {formatShortDateTime(actor.lastAt)} ({actor.eventCount} events)
                   </div>
+
+                  {!isBlocked && actor.hasOffer && onOpenIntern && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenIntern(actor.email)}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-[12px] font-medium text-[#1E3A8A] bg-[#EFF6FF] border border-[#BFDBFE] rounded-md cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      View / Edit
+                    </button>
+                  )}
+
+                  {!isBlocked && !actor.hasOffer && onAddToList && (
+                    isAdding ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void submitInlineAdd(actor.email);
+                        }}
+                        className="p-3 bg-[#F8FAFC] border border-[#CBD5E1] rounded-md space-y-2.5"
+                      >
+                        <div>
+                          <label className="block text-[11.5px] font-medium text-[#334155] mb-1">
+                            Full Name for Offer Letter
+                          </label>
+                          <input
+                            type="text"
+                            autoFocus
+                            value={draftName}
+                            onChange={(e) => {
+                              setDraftName(e.target.value);
+                              if (addError) setAddError(null);
+                            }}
+                            placeholder="Edit intern full name"
+                            className="w-full h-[40px] px-3 text-[16px] bg-white border border-[#CBD5E1] rounded-md text-[#0F172A] focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
+                          />
+                        </div>
+                        {addError && (
+                          <p className="text-[12px] text-[#B91C1C]" role="alert">
+                            {addError}
+                          </p>
+                        )}
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="submit"
+                            disabled={addingBusy}
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 h-[38px] px-3 text-[12.5px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] cursor-pointer disabled:opacity-60"
+                          >
+                            <UserPlus className="w-3.5 h-3.5" />
+                            {addingBusy ? 'Adding…' : 'Add & Issue'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={cancelInlineAdd}
+                            className="h-[38px] px-3 text-[12.5px] font-medium text-[#475569] bg-white border border-[#CBD5E1] rounded-md cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openInlineAdd(actor.email, actor.name)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-[12px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] cursor-pointer"
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        Add to List
+                      </button>
+                    )
+                  )}
                 </li>
               );
             })}
@@ -392,73 +505,151 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
                   <th className="py-2.5 px-3">Offer Status</th>
                   <th className="py-2.5 px-3">Last Event</th>
                   <th className="py-2.5 px-3 text-right">Last Seen</th>
-                  <th className="py-2.5 pl-3 pr-5 text-right">Access</th>
+                  <th className="py-2.5 pl-3 pr-5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F1F5F9]">
                 {recentActors.map((actor) => {
                   const isBlocked = blockedSet.has(actor.email);
+                  const isAdding = addingEmail === actor.email;
                   return (
-                    <tr key={actor.email} className="hover:bg-[#F8FAFC]">
-                      <td className="py-3 pl-5 pr-3">
-                        <div className="font-medium text-[#0F172A]">{actor.name}</div>
-                        <div className="text-[12px] font-mono text-[#64748B]">{actor.email}</div>
-                      </td>
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        {isBlocked ? (
-                          <span className="text-[12px] font-semibold text-[#991B1B]">Blocked</span>
-                        ) : actor.hasOffer ? (
-                          <span className="text-[12px] font-medium text-[#15803D]">
-                            Issued{actor.offerRef ? ` · ${actor.offerRef}` : ''}
-                          </span>
-                        ) : (
-                          <span className="text-[12px] font-medium text-[#B45309]">
-                            No offer (Uninvited)
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 text-[#475569] max-w-[260px] truncate">
-                        {actor.lastEvent}
-                        <span className="text-[#94A3B8] text-[11.5px] ml-1.5">
-                          ({actor.eventCount})
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-right text-[12px] text-[#64748B] tabular-nums whitespace-nowrap">
-                        {formatShortDateTime(actor.lastAt)}
-                      </td>
-                      <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          disabled={busyEmail === actor.email}
-                          onClick={() =>
-                            handleToggleBlock(
-                              actor.email,
-                              actor.name,
-                              actor.hasOffer
-                                ? 'Revoked by administrator'
-                                : 'Uninvited or fake sign-up'
-                            )
-                          }
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium rounded border cursor-pointer disabled:opacity-50 ${
-                            isBlocked
-                              ? 'text-[#15803D] bg-[#F0FDF4] border-[#BBF7D0] hover:bg-[#DCFCE7]'
-                              : 'text-[#991B1B] bg-[#FEF2F2] border-[#FECACA] hover:bg-[#FEE2E2]'
-                          }`}
-                        >
+                    <React.Fragment key={actor.email}>
+                      <tr className="hover:bg-[#F8FAFC]">
+                        <td className="py-3 pl-5 pr-3">
+                          <div className="font-medium text-[#0F172A]">{actor.name}</div>
+                          <div className="text-[12px] font-mono text-[#64748B]">{actor.email}</div>
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap">
                           {isBlocked ? (
-                            <>
-                              <Unlock className="w-3.5 h-3.5" />
-                              Unblock
-                            </>
+                            <span className="text-[12px] font-semibold text-[#991B1B]">Blocked</span>
+                          ) : actor.hasOffer ? (
+                            <span className="text-[12px] font-medium text-[#15803D]">
+                              Issued{actor.offerRef ? ` · ${actor.offerRef}` : ''}
+                            </span>
                           ) : (
-                            <>
-                              <UserX className="w-3.5 h-3.5" />
-                              Block
-                            </>
+                            <span className="text-[12px] font-medium text-[#B45309]">
+                              New sign-up (Not in list)
+                            </span>
                           )}
-                        </button>
-                      </td>
-                    </tr>
+                        </td>
+                        <td className="py-3 px-3 text-[#475569] max-w-[240px] truncate">
+                          {actor.lastEvent}
+                          <span className="text-[#94A3B8] text-[11.5px] ml-1.5">
+                            ({actor.eventCount})
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-right text-[12px] text-[#64748B] tabular-nums whitespace-nowrap">
+                          {formatShortDateTime(actor.lastAt)}
+                        </td>
+                        <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {!isBlocked && actor.hasOffer && onOpenIntern && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenIntern(actor.email)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-[#1E3A8A] bg-[#EFF6FF] border border-[#BFDBFE] rounded hover:bg-[#DBEAFE] cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                View / Edit
+                              </button>
+                            )}
+                            {!isBlocked && !actor.hasOffer && onAddToList && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  isAdding ? cancelInlineAdd() : openInlineAdd(actor.email, actor.name)
+                                }
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-white bg-[#0F172A] rounded hover:bg-[#1E293B] cursor-pointer"
+                              >
+                                <UserPlus className="w-3.5 h-3.5" />
+                                {isAdding ? 'Close' : 'Add to List'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={busyEmail === actor.email}
+                              onClick={() =>
+                                handleToggleBlock(
+                                  actor.email,
+                                  actor.name,
+                                  actor.hasOffer
+                                    ? 'Revoked by administrator'
+                                    : 'Uninvited or fake sign-up'
+                                )
+                              }
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium rounded border cursor-pointer disabled:opacity-50 ${
+                                isBlocked
+                                  ? 'text-[#15803D] bg-[#F0FDF4] border-[#BBF7D0] hover:bg-[#DCFCE7]'
+                                  : 'text-[#991B1B] bg-[#FEF2F2] border-[#FECACA] hover:bg-[#FEE2E2]'
+                              }`}
+                            >
+                              {isBlocked ? (
+                                <>
+                                  <Unlock className="w-3.5 h-3.5" />
+                                  Unblock
+                                </>
+                              ) : (
+                                <>
+                                  <UserX className="w-3.5 h-3.5" />
+                                  Block
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                      {isAdding && !isBlocked && !actor.hasOffer && (
+                        <tr className="bg-[#F8FAFC]">
+                          <td colSpan={5} className="px-5 py-3">
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                void submitInlineAdd(actor.email);
+                              }}
+                              className="flex flex-wrap items-center gap-3"
+                            >
+                              <div className="flex-1 min-w-[220px]">
+                                <label className="sr-only">Full name for {actor.email}</label>
+                                <input
+                                  type="text"
+                                  autoFocus
+                                  value={draftName}
+                                  onChange={(e) => {
+                                    setDraftName(e.target.value);
+                                    if (addError) setAddError(null);
+                                  }}
+                                  placeholder="Edit full name before issuing offer letter"
+                                  className="w-full h-[36px] px-3 text-[13px] bg-white border border-[#CBD5E1] rounded-md text-[#0F172A] focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
+                                />
+                              </div>
+                              <span className="text-[12px] font-mono text-[#64748B]">
+                                {actor.email}
+                              </span>
+                              <button
+                                type="submit"
+                                disabled={addingBusy}
+                                className="inline-flex items-center gap-1.5 h-[36px] px-3.5 text-[12.5px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] cursor-pointer disabled:opacity-60"
+                              >
+                                <UserPlus className="w-3.5 h-3.5" />
+                                {addingBusy ? 'Adding…' : 'Add & Issue'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={cancelInlineAdd}
+                                className="h-[36px] px-3 text-[12.5px] font-medium text-[#475569] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F1F5F9] cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              {addError && (
+                                <p className="w-full text-[12px] text-[#B91C1C]" role="alert">
+                                  {addError}
+                                </p>
+                              )}
+                            </form>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
                   );
                 })}
               </tbody>

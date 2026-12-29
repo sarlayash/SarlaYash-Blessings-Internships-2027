@@ -61,6 +61,7 @@ const VerifyView = lazy(() =>
 );
 import {
   createDefaultTemplate,
+  EMAIL_REGEX,
   formatOfferRef,
   getTodayIso,
   resolveOfferForIntern,
@@ -111,7 +112,11 @@ import {
   upsertLocalBulletin,
   upsertLocalSharedOffer,
 } from './lib/localCache';
-import { mergeAllInternSources } from './lib/internMerge';
+import {
+  dedupeNewInternEntries,
+  findDuplicateInternByEmail,
+  mergeAllInternSources,
+} from './lib/internMerge';
 import { APP_LOGO_URL, OFFICIAL_BANNER_URL } from './lib/brand';
 import {
   addInternsBatch,
@@ -249,6 +254,7 @@ export default function App() {
   const sessionLoggedRef = useRef<Set<string>>(new Set());
   const questionTimestampsRef = useRef<number[]>([]);
   const restoredEmailsRef = useRef<Set<string>>(new Set());
+  const inFlightEmailsRef = useRef<Set<string>>(new Set());
   const latestCloudInternsRef = useRef<InternRecord[]>([]);
 
   const role: UserRole | null = getUserRole(user);
@@ -982,59 +988,123 @@ export default function App() {
     return created;
   };
 
-  const handleQuickAdd = async (name: string, email: string) => {
-    if (!user) return;
-    // If admin explicitly re-adds a previously deleted email, clear its tombstone
-    setDeletedEmails(unmarkInternEmailsDeleted(user.uid, [email]));
-    restoredEmailsRef.current.delete(email.trim().toLowerCase());
-    if (usingLocalMode) {
-      const created = addLocally(user.uid, [{ name, email }]);
-      mirrorOfferForLearner(user.uid, created[0], template, {
-        type: 'offer_issued',
-        title: `Your offer letter (${created[0].offerRef}) is ready`,
-        message: `You can preview, download the QR-verified PDF, acknowledge terms, and accept your offer inside OfferDesk.`,
-      });
-      pushToast(`Added ${created[0].name} (${created[0].offerRef}) — saved in browser`, 'success');
+  const getActiveInterns = () =>
+    mergeAllInternSources({
+      cloudInterns: interns,
+      sharedOffersMap,
+      deletedEmails,
+    }).merged;
+
+  const handleOpenInternByEmail = (email: string) => {
+    const cleanEmail = email.trim().toLowerCase();
+    const target = getActiveInterns().find(
+      (i) => i.email.trim().toLowerCase() === cleanEmail
+    );
+    if (!target) {
+      pushToast('This user is not in your interns list yet.', 'neutral');
       return;
     }
+    setActiveInternId(target.id);
+    setView('interns');
+  };
+
+  const handleQuickAdd = async (name: string, email: string): Promise<boolean> => {
+    if (!user) return false;
+    const cleanName = titleCaseName(name).slice(0, 120);
+    const cleanEmail = email.trim().toLowerCase().slice(0, 180);
+
+    if (!cleanName) {
+      pushToast('Enter the intern’s full name.', 'error');
+      return false;
+    }
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      pushToast('Enter a valid email address.', 'error');
+      return false;
+    }
+    if (inFlightEmailsRef.current.has(cleanEmail)) {
+      pushToast(`${cleanEmail} is already being added.`, 'neutral');
+      return false;
+    }
+    const existing = findDuplicateInternByEmail(getActiveInterns(), cleanEmail);
+    if (existing) {
+      pushToast(
+        `${cleanEmail} is already in your list as ${existing.name} (${existing.offerRef}).`,
+        'error'
+      );
+      return false;
+    }
+
+    inFlightEmailsRef.current.add(cleanEmail);
     try {
-      const created = await addInternsBatch(user.uid, [{ name, email }], template);
-      setTemplate((prev) => ({ ...prev, nextSequence: prev.nextSequence + created.length }));
-      mirrorOfferForLearner(user.uid, created[0], template, {
-        type: 'offer_issued',
-        title: `Your offer letter (${created[0].offerRef}) is ready`,
-        message: `You can preview, download the QR-verified PDF, acknowledge terms, and accept your offer inside OfferDesk.`,
-      });
-      pushToast(`Added ${created[0].name} (${created[0].offerRef})`, 'success');
-    } catch (err) {
-      if (isPermissionOrOfflineError(err)) {
-        activateLocalFallback(user.uid, err, user.displayName, user.email);
-        const created = addLocally(user.uid, [{ name, email }]);
+      // If admin explicitly re-adds a previously deleted email, clear its tombstone
+      setDeletedEmails(unmarkInternEmailsDeleted(user.uid, [cleanEmail]));
+      restoredEmailsRef.current.delete(cleanEmail);
+      if (usingLocalMode) {
+        const created = addLocally(user.uid, [{ name: cleanName, email: cleanEmail }]);
         mirrorOfferForLearner(user.uid, created[0], template, {
           type: 'offer_issued',
           title: `Your offer letter (${created[0].offerRef}) is ready`,
           message: `You can preview, download the QR-verified PDF, acknowledge terms, and accept your offer inside OfferDesk.`,
         });
-        pushToast(`Added ${created[0].name} (saved in browser until rules are published)`, 'success');
-      } else {
-        const msg = getFriendlyFirebaseError(err);
-        setDbError(msg);
-        pushToast(msg, 'error');
+        pushToast(`Added ${created[0].name} (${created[0].offerRef}) — saved in browser`, 'success');
+        return true;
       }
+      try {
+        const created = await addInternsBatch(user.uid, [{ name: cleanName, email: cleanEmail }], template);
+        setTemplate((prev) => ({ ...prev, nextSequence: prev.nextSequence + created.length }));
+        mirrorOfferForLearner(user.uid, created[0], template, {
+          type: 'offer_issued',
+          title: `Your offer letter (${created[0].offerRef}) is ready`,
+          message: `You can preview, download the QR-verified PDF, acknowledge terms, and accept your offer inside OfferDesk.`,
+        });
+        pushToast(`Added ${created[0].name} (${created[0].offerRef})`, 'success');
+        return true;
+      } catch (err) {
+        if (isPermissionOrOfflineError(err)) {
+          activateLocalFallback(user.uid, err, user.displayName, user.email);
+          const created = addLocally(user.uid, [{ name: cleanName, email: cleanEmail }]);
+          mirrorOfferForLearner(user.uid, created[0], template, {
+            type: 'offer_issued',
+            title: `Your offer letter (${created[0].offerRef}) is ready`,
+            message: `You can preview, download the QR-verified PDF, acknowledge terms, and accept your offer inside OfferDesk.`,
+          });
+          pushToast(`Added ${created[0].name} (saved in browser until rules are published)`, 'success');
+          return true;
+        } else {
+          const msg = getFriendlyFirebaseError(err);
+          setDbError(msg);
+          pushToast(msg, 'error');
+          return false;
+        }
+      }
+    } finally {
+      inFlightEmailsRef.current.delete(cleanEmail);
     }
   };
 
   const handleBulkImport = async (entries: Array<{ name: string; email: string }>) => {
     if (!user) return;
+    const { unique, skippedCount } = dedupeNewInternEntries(entries, getActiveInterns());
+    if (unique.length === 0) {
+      pushToast('No new interns imported — all email IDs already exist in your list.', 'neutral');
+      return;
+    }
+    const normalizedUnique = unique.map((e) => ({
+      name: titleCaseName(e.name).slice(0, 120),
+      email: e.email.trim().toLowerCase().slice(0, 180),
+    }));
+    const skippedSuffix =
+      skippedCount > 0 ? ` (${skippedCount} duplicate${skippedCount === 1 ? '' : 's'} skipped)` : '';
+
     setDeletedEmails(
       unmarkInternEmailsDeleted(
         user.uid,
-        entries.map((e) => e.email)
+        normalizedUnique.map((e) => e.email)
       )
     );
-    entries.forEach((e) => restoredEmailsRef.current.delete(e.email.trim().toLowerCase()));
+    normalizedUnique.forEach((e) => restoredEmailsRef.current.delete(e.email));
     if (usingLocalMode) {
-      const created = addLocally(user.uid, entries);
+      const created = addLocally(user.uid, normalizedUnique);
       created.forEach((record) =>
         mirrorOfferForLearner(user.uid, record, template, {
           type: 'offer_issued',
@@ -1042,11 +1112,11 @@ export default function App() {
           message: `Sign in with Google to view, download the QR-verified PDF, acknowledge terms, and accept your offer.`,
         })
       );
-      pushToast(`Imported ${created.length} interns (saved in browser)`, 'success');
+      pushToast(`Imported ${created.length} interns${skippedSuffix} (saved in browser)`, 'success');
       return;
     }
     try {
-      const created = await addInternsBatch(user.uid, entries, template);
+      const created = await addInternsBatch(user.uid, normalizedUnique, template);
       setTemplate((prev) => ({ ...prev, nextSequence: prev.nextSequence + created.length }));
       created.forEach((record) => {
         upsertLocalSharedOffer({
@@ -1065,11 +1135,11 @@ export default function App() {
         });
       });
       syncSharedOffersBatch(user.uid, created, template).catch(() => {});
-      pushToast(`Imported ${created.length} interns`, 'success');
+      pushToast(`Imported ${created.length} interns${skippedSuffix}`, 'success');
     } catch (err) {
       if (isPermissionOrOfflineError(err)) {
         activateLocalFallback(user.uid, err, user.displayName, user.email);
-        const created = addLocally(user.uid, entries);
+        const created = addLocally(user.uid, normalizedUnique);
         created.forEach((record) =>
           mirrorOfferForLearner(user.uid, record, template, {
             type: 'offer_issued',
@@ -1077,7 +1147,7 @@ export default function App() {
             message: `Sign in with Google to view, download the QR-verified PDF, acknowledge terms, and accept your offer.`,
           })
         );
-        pushToast(`Imported ${created.length} interns (saved in browser)`, 'success');
+        pushToast(`Imported ${created.length} interns${skippedSuffix} (saved in browser)`, 'success');
       } else {
         const msg = getFriendlyFirebaseError(err);
         setDbError(msg);
@@ -1316,13 +1386,42 @@ export default function App() {
   const handleSaveOverrides = async (
     internId: string,
     updates: Partial<Omit<InternRecord, 'id'>>
-  ) => {
-    if (!user) return;
-    const target = interns.find((i) => i.id === internId);
+  ): Promise<boolean> => {
+    if (!user) return false;
+    const activeList = getActiveInterns();
+    const target = activeList.find((i) => i.id === internId);
+    const sanitizedUpdates: Partial<Omit<InternRecord, 'id'>> = { ...updates };
+
+    if (updates.name !== undefined) {
+      const cleanName = titleCaseName(updates.name).slice(0, 120);
+      if (!cleanName) {
+        pushToast('Full name cannot be empty.', 'error');
+        return false;
+      }
+      sanitizedUpdates.name = cleanName;
+    }
+
+    if (updates.email !== undefined) {
+      const cleanEmail = updates.email.trim().toLowerCase().slice(0, 180);
+      if (!EMAIL_REGEX.test(cleanEmail)) {
+        pushToast('Enter a valid email address.', 'error');
+        return false;
+      }
+      const duplicate = findDuplicateInternByEmail(activeList, cleanEmail, internId);
+      if (duplicate) {
+        pushToast(
+          `${cleanEmail} is already assigned to ${duplicate.name} (${duplicate.offerRef}).`,
+          'error'
+        );
+        return false;
+      }
+      sanitizedUpdates.email = cleanEmail;
+    }
+
     const applyLocal = () => {
       setInterns((prev) => {
         const next = prev.map((row) =>
-          row.id === internId ? { ...row, ...updates, updatedAt: Date.now() } : row
+          row.id === internId ? { ...row, ...sanitizedUpdates, updatedAt: Date.now() } : row
         );
         saveLocalInterns(user.uid, next);
         return next;
@@ -1330,10 +1429,13 @@ export default function App() {
     };
     const notifyUpdated = () => {
       if (!target) return;
-      const merged = { ...target, ...updates, updatedAt: Date.now() };
-      if (updates.email && updates.email.toLowerCase() !== target.email.toLowerCase()) {
+      const merged = { ...target, ...sanitizedUpdates, updatedAt: Date.now() };
+      if (
+        sanitizedUpdates.email &&
+        sanitizedUpdates.email.toLowerCase() !== target.email.toLowerCase()
+      ) {
         const oldEmail = target.email.trim().toLowerCase();
-        const newEmail = updates.email.trim().toLowerCase();
+        const newEmail = sanitizedUpdates.email.trim().toLowerCase();
         setDeletedEmails(markInternEmailsDeleted(user.uid, [oldEmail]));
         setDeletedEmails(unmarkInternEmailsDeleted(user.uid, [newEmail]));
         removeEmailsFromAllLocalInternBuckets([oldEmail]);
@@ -1355,21 +1457,24 @@ export default function App() {
       applyLocal();
       notifyUpdated();
       pushToast('Intern details updated (saved in browser)', 'success');
-      return;
+      return true;
     }
     try {
-      await updateIntern(user.uid, internId, updates);
+      await updateIntern(user.uid, internId, sanitizedUpdates);
       notifyUpdated();
       pushToast('Intern details updated', 'success');
+      return true;
     } catch (err) {
       if (isPermissionOrOfflineError(err)) {
         applyLocal();
         notifyUpdated();
         pushToast('Intern details updated (saved in browser)', 'success');
+        return true;
       } else {
         const msg = getFriendlyFirebaseError(err);
         setDbError(msg);
         pushToast(msg, 'error');
+        return false;
       }
     }
   };
@@ -2706,6 +2811,7 @@ export default function App() {
             {view === 'notifications' && (
               <NotificationsView
                 notifications={adminNotifications}
+                interns={displayedInterns}
                 loading={dataLoading && adminNotifications.length === 0}
                 blockedEmails={blockedEmailsSet}
                 onMarkRead={(id) => handleMarkNotifRead(id, true)}
@@ -2718,6 +2824,8 @@ export default function App() {
                 onUnblockUser={(email) => {
                   void handleUnblockEmail(email);
                 }}
+                onAddToList={handleQuickAdd}
+                onOpenIntern={handleOpenInternByEmail}
                 onOpenSecurity={() => setView('security')}
               />
             )}
@@ -2730,6 +2838,8 @@ export default function App() {
                 rulesCopied={rulesCopied}
                 onBlockEmail={handleBlockEmail}
                 onUnblockEmail={handleUnblockEmail}
+                onAddToList={handleQuickAdd}
+                onOpenIntern={handleOpenInternByEmail}
                 onCopyRules={handleCopyRules}
               />
             )}
@@ -2795,6 +2905,7 @@ export default function App() {
           <Suspense fallback={null}>
             <InternDetailDrawer
               intern={activeIntern}
+              existingInterns={displayedInterns}
               template={template}
               isBlocked={Boolean(
                 activeIntern.revoked ||
