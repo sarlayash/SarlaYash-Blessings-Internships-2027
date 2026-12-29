@@ -174,19 +174,22 @@ export function subscribeInterns(
   onError: (error: unknown) => void
 ): () => void {
   const path = `users/${uid}/interns`;
-  const q = query(internsCollectionRef(uid), orderBy('createdAt', 'desc'), limit(500));
-
+  // Query without orderBy/limit so documents missing `createdAt` or past 500 are never silently hidden
   return onSnapshot(
-    q,
+    internsCollectionRef(uid),
     (snapshot) => {
-      const rows: InternRecord[] = snapshot.docs.map((d) => {
-        const data = d.data() as Omit<InternRecord, 'id'>;
-        return {
-          id: d.id,
-          ...data,
-          downloadCount: Number(data.downloadCount) || 0,
-        };
-      });
+      const rows: InternRecord[] = snapshot.docs
+        .map((d) => {
+          const data = d.data() as Omit<InternRecord, 'id'>;
+          return {
+            id: d.id,
+            ...data,
+            downloadCount: Number(data.downloadCount) || 0,
+            createdAt: Number(data.createdAt) || Number(data.updatedAt) || 0,
+            updatedAt: Number(data.updatedAt) || Number(data.createdAt) || 0,
+          };
+        })
+        .sort((a, b) => (b.createdAt || b.updatedAt || 0) - (a.createdAt || a.updatedAt || 0));
       onData(rows);
     },
     (error) => {
@@ -713,9 +716,8 @@ export function subscribeAllSharedOffersForAdmin(
   onError: (error: unknown) => void
 ): () => void {
   const path = 'offers';
-  const q = query(collection(db, 'offers'), limit(500));
   return onSnapshot(
-    q,
+    collection(db, 'offers'),
     (snapshot) => {
       const rows = snapshot.docs.map((d) => {
         const data = d.data() as SharedOfferRecord;
@@ -732,6 +734,49 @@ export function subscribeAllSharedOffersForAdmin(
       onError(error);
     }
   );
+}
+
+/**
+ * Restores recovered intern records (from `offers` or browser cache) back into
+ * `users/{uid}/interns` while preserving their original `offerRef` and history.
+ */
+export async function restoreInternsToCloud(
+  uid: string,
+  records: InternRecord[]
+): Promise<InternRecord[]> {
+  if (records.length === 0) return [];
+  const restored: InternRecord[] = [];
+  const now = Date.now();
+  for (let i = 0; i < records.length; i += 400) {
+    const chunk = records.slice(i, i + 400);
+    const batch = writeBatch(db);
+    chunk.forEach((item) => {
+      const cleanId =
+        item.id &&
+        !item.id.startsWith('local_') &&
+        !item.id.startsWith('shared_') &&
+        /^[A-Za-z0-9_-]{1,128}$/.test(item.id)
+          ? item.id
+          : `rec_${item.email.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 80)}_${
+              (item.offerRef || 'ref').replace(/[^A-Za-z0-9_-]/g, '')
+            }`.slice(0, 128);
+      const docRef = doc(db, 'users', uid, 'interns', cleanId);
+      const payload = stripUndefined({
+        ...item,
+        id: cleanId,
+        email: item.email.trim().toLowerCase(),
+        downloadCount: Number(item.downloadCount) || 0,
+        createdAt: Number(item.createdAt) || Number(item.updatedAt) || now,
+        updatedAt: Number(item.updatedAt) || now,
+      });
+      // Remove id field from document body while keeping it on returned record
+      delete (payload as Record<string, unknown>).id;
+      batch.set(docRef, payload, { merge: true });
+      restored.push({ ...item, id: cleanId });
+    });
+    await batch.commit();
+  }
+  return restored;
 }
 
 export async function updateSharedOfferByLearner(

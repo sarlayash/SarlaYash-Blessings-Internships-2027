@@ -83,6 +83,8 @@ import {
 } from './lib/firebase';
 import {
   appendLocalNotification,
+  loadAllLocalInternBuckets,
+  loadDeletedInternEmails,
   loadLocalActivity,
   loadLocalBlockedUsers,
   loadLocalBulletins,
@@ -94,7 +96,9 @@ import {
   markAllBulletinsReadLocal,
   markAllLocalNotificationsRead,
   markBulletinReadLocal,
+  markInternEmailsDeleted,
   markLocalNotificationRead,
+  removeEmailsFromAllLocalInternBuckets,
   removeLocalBlockedUser,
   removeLocalBulletin,
   removeLocalSharedOffer,
@@ -102,10 +106,12 @@ import {
   saveLocalBulletins,
   saveLocalInterns,
   saveLocalTemplate,
+  unmarkInternEmailsDeleted,
   upsertLocalBlockedUser,
   upsertLocalBulletin,
   upsertLocalSharedOffer,
 } from './lib/localCache';
+import { mergeAllInternSources } from './lib/internMerge';
 import { APP_LOGO_URL, OFFICIAL_BANNER_URL } from './lib/brand';
 import {
   addInternsBatch,
@@ -122,6 +128,7 @@ import {
   publishBulletin,
   publishSharedOffer,
   recordPdfDownload,
+  restoreInternsToCloud,
   saveTemplate,
   setOfferRevokedState,
   subscribeActiveBulletinsForLearner,
@@ -238,8 +245,11 @@ export default function App() {
   const [readBulletinIds, setReadBulletinIds] = useState<Set<string>>(() => new Set());
   const [learnerBlocked, setLearnerBlocked] = useState<BlockedUserRecord | null>(null);
   const [learnerLoading, setLearnerLoading] = useState(false);
+  const [deletedEmails, setDeletedEmails] = useState<Set<string>>(() => new Set());
   const sessionLoggedRef = useRef<Set<string>>(new Set());
   const questionTimestampsRef = useRef<number[]>([]);
+  const restoredEmailsRef = useRef<Set<string>>(new Set());
+  const latestCloudInternsRef = useRef<InternRecord[]>([]);
 
   const role: UserRole | null = getUserRole(user);
 
@@ -421,12 +431,20 @@ export default function App() {
     setDbError(null);
     setUsingLocalMode(false);
 
-    // Hydrate cached data immediately while connecting to Firestore
+    // Hydrate ALL cached data (including shared offers and prior browser buckets) immediately
     const cachedT = loadLocalTemplate(user.uid);
-    const cachedI = loadLocalInterns(user.uid);
+    const cachedShared = loadLocalSharedOffers();
+    const cachedDeleted = loadDeletedInternEmails(user.uid);
+    const hydrated = mergeAllInternSources({
+      cloudInterns: loadLocalInterns(user.uid),
+      cachedInterns: loadAllLocalInternBuckets(),
+      sharedOffersMap: cachedShared,
+      deletedEmails: cachedDeleted,
+    });
     if (cachedT) setTemplate(cachedT);
-    if (cachedI.length > 0) setInterns(cachedI);
-    setSharedOffersMap(loadLocalSharedOffers());
+    setDeletedEmails(cachedDeleted);
+    if (hydrated.merged.length > 0) setInterns(hydrated.merged);
+    setSharedOffersMap(cachedShared);
     setAdminNotifications(loadLocalNotificationsForEmail(ADMIN_EMAIL));
     setBlockedUsers(
       Object.values(loadLocalBlockedUsers()).sort((a, b) => (b.blockedAt || 0) - (a.blockedAt || 0))
@@ -454,16 +472,35 @@ export default function App() {
       user.uid,
       (rows) => {
         if (!active) return;
-        const cloudEmails = new Set(rows.map((r) => r.email.trim().toLowerCase()));
-        const unsyncedLocal = loadLocalInterns(user.uid).filter(
-          (r) => r.id.startsWith('local_') && !cloudEmails.has(r.email.trim().toLowerCase())
-        );
-        const merged = unsyncedLocal.length > 0 ? [...unsyncedLocal, ...rows] : rows;
+        latestCloudInternsRef.current = rows;
+        const currentDeleted = loadDeletedInternEmails(user.uid);
+        const { merged, missingFromCloud } = mergeAllInternSources({
+          cloudInterns: rows,
+          cachedInterns: loadAllLocalInternBuckets(),
+          sharedOffersMap: loadLocalSharedOffers(),
+          deletedEmails: currentDeleted,
+        });
+        setDeletedEmails(currentDeleted);
         setInterns(merged);
         saveLocalInterns(user.uid, merged);
         setUsingLocalMode(false);
         setDbError(null);
         setDataLoading(false);
+
+        // Permanently restore any recovered non-deleted interns back into Firestore users/{uid}/interns
+        const toRestore = missingFromCloud.filter(
+          (item) => !restoredEmailsRef.current.has(item.email.trim().toLowerCase())
+        );
+        if (toRestore.length > 0) {
+          toRestore.forEach((item) =>
+            restoredEmailsRef.current.add(item.email.trim().toLowerCase())
+          );
+          restoreInternsToCloud(user.uid, toRestore).catch(() => {
+            toRestore.forEach((item) =>
+              restoredEmailsRef.current.delete(item.email.trim().toLowerCase())
+            );
+          });
+        }
       },
       (err) => {
         if (!active) return;
@@ -492,8 +529,10 @@ export default function App() {
       (offers) => {
         if (!active) return;
         const map: Record<string, SharedOfferRecord> = { ...loadLocalSharedOffers() };
+        const currentDeleted = loadDeletedInternEmails(user.uid);
         offers.forEach((o) => {
           const k = o.email.trim().toLowerCase();
+          if (currentDeleted.has(k)) return;
           const prev = map[k];
           if (!prev || (o.updatedAt || 0) >= (prev.updatedAt || 0)) {
             map[k] = o;
@@ -501,6 +540,31 @@ export default function App() {
           }
         });
         setSharedOffersMap(map);
+
+        // If offers collection has previously issued users missing from users/{uid}/interns, restore them automatically
+        const { merged, missingFromCloud } = mergeAllInternSources({
+          cloudInterns: latestCloudInternsRef.current,
+          cachedInterns: loadAllLocalInternBuckets(),
+          sharedOffersMap: map,
+          deletedEmails: currentDeleted,
+        });
+        if (merged.length > 0) {
+          setInterns(merged);
+          saveLocalInterns(user.uid, merged);
+        }
+        const toRestore = missingFromCloud.filter(
+          (item) => !restoredEmailsRef.current.has(item.email.trim().toLowerCase())
+        );
+        if (toRestore.length > 0) {
+          toRestore.forEach((item) =>
+            restoredEmailsRef.current.add(item.email.trim().toLowerCase())
+          );
+          restoreInternsToCloud(user.uid, toRestore).catch(() => {
+            toRestore.forEach((item) =>
+              restoredEmailsRef.current.delete(item.email.trim().toLowerCase())
+            );
+          });
+        }
       },
       () => {
         // Keep local mirror silently if rules aren't published yet
@@ -920,6 +984,9 @@ export default function App() {
 
   const handleQuickAdd = async (name: string, email: string) => {
     if (!user) return;
+    // If admin explicitly re-adds a previously deleted email, clear its tombstone
+    setDeletedEmails(unmarkInternEmailsDeleted(user.uid, [email]));
+    restoredEmailsRef.current.delete(email.trim().toLowerCase());
     if (usingLocalMode) {
       const created = addLocally(user.uid, [{ name, email }]);
       mirrorOfferForLearner(user.uid, created[0], template, {
@@ -959,6 +1026,13 @@ export default function App() {
 
   const handleBulkImport = async (entries: Array<{ name: string; email: string }>) => {
     if (!user) return;
+    setDeletedEmails(
+      unmarkInternEmailsDeleted(
+        user.uid,
+        entries.map((e) => e.email)
+      )
+    );
+    entries.forEach((e) => restoredEmailsRef.current.delete(e.email.trim().toLowerCase()));
     if (usingLocalMode) {
       const created = addLocally(user.uid, entries);
       created.forEach((record) =>
@@ -1258,8 +1332,18 @@ export default function App() {
       if (!target) return;
       const merged = { ...target, ...updates, updatedAt: Date.now() };
       if (updates.email && updates.email.toLowerCase() !== target.email.toLowerCase()) {
-        removeLocalSharedOffer(target.email);
-        deleteSharedOffer(target.email, target.offerRef).catch(() => {});
+        const oldEmail = target.email.trim().toLowerCase();
+        const newEmail = updates.email.trim().toLowerCase();
+        setDeletedEmails(markInternEmailsDeleted(user.uid, [oldEmail]));
+        setDeletedEmails(unmarkInternEmailsDeleted(user.uid, [newEmail]));
+        removeEmailsFromAllLocalInternBuckets([oldEmail]);
+        removeLocalSharedOffer(oldEmail);
+        deleteSharedOffer(oldEmail, target.offerRef).catch(() => {});
+        setSharedOffersMap((prev) => {
+          const next = { ...prev };
+          delete next[oldEmail];
+          return next;
+        });
       }
       mirrorOfferForLearner(user.uid, merged, template, {
         type: 'offer_updated',
@@ -1267,7 +1351,7 @@ export default function App() {
         message: `The administrator updated details on your offer letter. Please review and download the latest version.`,
       });
     };
-    if (usingLocalMode || internId.startsWith('local_')) {
+    if (usingLocalMode || internId.startsWith('local_') || internId.startsWith('shared_')) {
       applyLocal();
       notifyUpdated();
       pushToast('Intern details updated (saved in browser)', 'success');
@@ -1294,9 +1378,30 @@ export default function App() {
     if (!user || deleteTargets.length === 0) return;
     setDeleting(true);
     const ids = new Set(deleteTargets.map((i) => i.id));
+    const targetEmails = deleteTargets.map((i) => i.email.trim().toLowerCase()).filter(Boolean);
+    const targetEmailSet = new Set(targetEmails);
+
+    const recordDeletedTombstones = () => {
+      const nextDeleted = markInternEmailsDeleted(user.uid, targetEmails);
+      setDeletedEmails(nextDeleted);
+      removeEmailsFromAllLocalInternBuckets(targetEmails);
+      deleteTargets.forEach((target) => {
+        restoredEmailsRef.current.delete(target.email.trim().toLowerCase());
+        removeLocalSharedOffer(target.email);
+      });
+      setSharedOffersMap((prev) => {
+        const next = { ...prev };
+        targetEmails.forEach((email) => delete next[email]);
+        return next;
+      });
+    };
+
     const applyLocal = () => {
+      recordDeletedTombstones();
       setInterns((prev) => {
-        const next = prev.filter((row) => !ids.has(row.id));
+        const next = prev.filter(
+          (row) => !ids.has(row.id) && !targetEmailSet.has(row.email.trim().toLowerCase())
+        );
         saveLocalInterns(user.uid, next);
         return next;
       });
@@ -1321,12 +1426,18 @@ export default function App() {
         );
         return;
       }
-      const localTargets = deleteTargets.filter((i) => i.id.startsWith('local_'));
-      const cloudTargets = deleteTargets.filter((i) => !i.id.startsWith('local_'));
-      if (localTargets.length > 0) {
-        const localIds = new Set(localTargets.map((i) => i.id));
+      recordDeletedTombstones();
+      const nonCloudTargets = deleteTargets.filter(
+        (i) => i.id.startsWith('local_') || i.id.startsWith('shared_')
+      );
+      const cloudTargets = deleteTargets.filter(
+        (i) => !i.id.startsWith('local_') && !i.id.startsWith('shared_')
+      );
+      if (nonCloudTargets.length > 0 || cloudTargets.length > 0) {
         setInterns((prev) => {
-          const next = prev.filter((row) => !localIds.has(row.id));
+          const next = prev.filter(
+            (row) => !ids.has(row.id) && !targetEmailSet.has(row.email.trim().toLowerCase())
+          );
           saveLocalInterns(user.uid, next);
           return next;
         });
@@ -1335,13 +1446,7 @@ export default function App() {
         await deleteInternsBatch(user.uid, cloudTargets);
       }
       deleteTargets.forEach((target) => {
-        removeLocalSharedOffer(target.email);
         deleteSharedOffer(target.email, target.offerRef).catch(() => {});
-      });
-      setSharedOffersMap((prev) => {
-        const next = { ...prev };
-        deleteTargets.forEach((t) => delete next[t.email.trim().toLowerCase()]);
-        return next;
       });
       if (activeInternId && ids.has(activeInternId)) setActiveInternId(null);
       pushToast(
@@ -1971,29 +2076,14 @@ export default function App() {
     [blockedUsers]
   );
 
-  // Merge live learner portal updates (access, downloads, acknowledgments, acceptances, revocation) into Admin intern list
+  // Merge live Firestore interns, shared offers, and browser-cached records so every user stays visible until explicitly deleted
   const displayedInterns = useMemo(() => {
-    return interns.map((intern) => {
-      const shared = sharedOffersMap[intern.email.trim().toLowerCase()];
-      if (!shared) return intern;
-      return {
-        ...intern,
-        status: higherStatus(intern.status, shared.status),
-        downloadCount: Math.max(intern.downloadCount || 0, shared.downloadCount || 0),
-        downloadedAt: Math.max(intern.downloadedAt || 0, shared.downloadedAt || 0) || undefined,
-        learnerLastSeenAt: shared.learnerLastSeenAt || intern.learnerLastSeenAt,
-        learnerViewCount: shared.learnerViewCount || intern.learnerViewCount,
-        acknowledgedAt: shared.acknowledgedAt || intern.acknowledgedAt,
-        acknowledgedCriteria: shared.acknowledgedCriteria || intern.acknowledgedCriteria,
-        acceptedAt: shared.acceptedAt || intern.acceptedAt,
-        acceptedSignature: shared.acceptedSignature || intern.acceptedSignature,
-        learnerNote: shared.learnerNote || intern.learnerNote,
-        revoked: shared.revoked !== undefined ? shared.revoked : intern.revoked,
-        revokedAt: shared.revoked === false ? undefined : shared.revokedAt || intern.revokedAt,
-        revokedReason: shared.revoked === false ? undefined : shared.revokedReason || intern.revokedReason,
-      };
-    });
-  }, [interns, sharedOffersMap]);
+    return mergeAllInternSources({
+      cloudInterns: interns,
+      sharedOffersMap,
+      deletedEmails,
+    }).merged;
+  }, [interns, sharedOffersMap, deletedEmails]);
 
   const activeIntern = activeInternId
     ? displayedInterns.find((i) => i.id === activeInternId) || null

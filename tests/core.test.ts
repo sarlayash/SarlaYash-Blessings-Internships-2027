@@ -10,12 +10,13 @@ import {
   resolveOfferForIntern,
 } from '../src/lib/defaults';
 import { buildOfferPdfDoc } from '../src/lib/pdfGenerator';
+import { mergeAllInternSources } from '../src/lib/internMerge';
 import {
   buildVerificationUrl,
   createQrMatrix,
   verifyOfferToken,
 } from '../src/lib/verification';
-import type { InternRecord } from '../src/types';
+import type { InternRecord, SharedOfferRecord } from '../src/types';
 
 const SAMPLE_INTERN: InternRecord = {
   id: 'test-intern-1',
@@ -213,5 +214,91 @@ test('index.html uses absolute HTTPS URLs for og:image and twitter:image preview
   const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
   assert.match(html, /property="og:image"[\s\S]*?content="https:\/\/[^"]+banner_offer_85a909aa\.jpg"/);
   assert.match(html, /name="twitter:image"[\s\S]*?content="https:\/\/[^"]+banner_offer_85a909aa\.jpg"/);
+});
+
+test('mergeAllInternSources retains cloud, shared-offer, and cached interns until explicitly deleted', () => {
+  const tpl = createDefaultTemplate('Kapil', 'kapilnarula27july@gmail.com');
+  const cloudOnly: InternRecord = {
+    ...SAMPLE_INTERN,
+    id: 'cloud_11',
+    name: 'Prahlad Singh',
+    email: 'prahlad@example.com',
+    offerRef: 'SYB-2027-0011',
+    status: 'sent',
+    createdAt: 1700000011000,
+    updatedAt: 1700000011000,
+  };
+
+  const sharedOnly: SharedOfferRecord = {
+    id: 'shared_old_1',
+    name: 'Aarav Sharma',
+    email: 'aarav@example.com',
+    offerRef: 'SYB-2027-0001',
+    status: 'accepted',
+    issueDate: '2026-12-20',
+    downloadCount: 2,
+    createdAt: 1700000001000,
+    updatedAt: 1700000005000,
+    adminUid: 'admin-uid',
+    templateSnapshot: tpl,
+  };
+
+  const cachedOnly: InternRecord = {
+    ...SAMPLE_INTERN,
+    id: 'local_123',
+    name: 'Meera Nair',
+    email: 'meera@example.com',
+    offerRef: 'SYB-2027-0002',
+    status: 'downloaded',
+    downloadCount: 1,
+    createdAt: 1700000002000,
+    updatedAt: 1700000002000,
+  };
+
+  const deletedShared: SharedOfferRecord = {
+    id: 'shared_deleted',
+    name: 'Removed User',
+    email: 'removed@example.com',
+    offerRef: 'SYB-2027-0003',
+    status: 'ready',
+    issueDate: '2026-12-20',
+    downloadCount: 0,
+    createdAt: 1700000003000,
+    updatedAt: 1700000003000,
+    adminUid: 'admin-uid',
+    templateSnapshot: tpl,
+  };
+
+  const result = mergeAllInternSources({
+    cloudInterns: [cloudOnly],
+    cachedInterns: [cachedOnly],
+    sharedOffersMap: {
+      'aarav@example.com': sharedOnly,
+      'removed@example.com': deletedShared,
+      'prahlad@example.com': {
+        ...cloudOnly,
+        id: 'prahlad@example.com',
+        status: 'acknowledged',
+        downloadCount: 3,
+        adminUid: 'admin-uid',
+        templateSnapshot: tpl,
+      },
+    },
+    deletedEmails: new Set(['removed@example.com']),
+  });
+
+  // 3 active interns retained; explicitly deleted user stays excluded
+  assert.equal(result.merged.length, 3);
+  assert.equal(result.merged.some((i) => i.email === 'removed@example.com'), false);
+
+  // Cloud doc ID is preserved while learner progress (acknowledged, 3 downloads) merges in
+  const prahlad = result.merged.find((i) => i.email === 'prahlad@example.com');
+  assert.equal(prahlad?.id, 'cloud_11');
+  assert.equal(prahlad?.status, 'acknowledged');
+  assert.equal(prahlad?.downloadCount, 3);
+
+  // Shared-only and cached-only users are flagged for automatic restoration to Firestore
+  const missingEmails = result.missingFromCloud.map((i) => i.email).sort();
+  assert.deepEqual(missingEmails, ['aarav@example.com', 'meera@example.com']);
 });
 

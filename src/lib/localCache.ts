@@ -55,6 +55,101 @@ export function saveLocalInterns(uid: string, interns: InternRecord[]): void {
   }
 }
 
+/**
+ * Scans every `offerdesk_v1_*_interns` bucket in localStorage so interns saved
+ * under a prior session or account UID are still recovered safely.
+ */
+export function loadAllLocalInternBuckets(): InternRecord[] {
+  const collected: InternRecord[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k) continue;
+      if (k.startsWith(`offerdesk_${STORAGE_VERSION}_`) && k.endsWith('_interns')) {
+        const raw = localStorage.getItem(k);
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) {
+          collected.push(...(parsed as InternRecord[]));
+        }
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return collected;
+}
+
+export function removeEmailsFromAllLocalInternBuckets(emails: string[]): void {
+  const targetSet = new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean));
+  if (targetSet.size === 0) return;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k) continue;
+      if (k.startsWith(`offerdesk_${STORAGE_VERSION}_`) && k.endsWith('_interns')) {
+        const raw = localStorage.getItem(k);
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) {
+          const next = (parsed as InternRecord[]).filter(
+            (row) => !targetSet.has((row.email || '').trim().toLowerCase())
+          );
+          if (next.length !== parsed.length) {
+            localStorage.setItem(k, JSON.stringify(next));
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore storage quota failures
+  }
+}
+
+function deletedEmailsKey(uid: string): string {
+  return `offerdesk_${STORAGE_VERSION}_${uid}_deleted_emails`;
+}
+
+export function loadDeletedInternEmails(uid: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(deletedEmailsKey(uid));
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.map((e) => String(e).trim().toLowerCase()).filter(Boolean));
+  } catch {
+    return new Set();
+  }
+}
+
+export function markInternEmailsDeleted(uid: string, emails: string[]): Set<string> {
+  const next = loadDeletedInternEmails(uid);
+  emails.forEach((e) => {
+    const clean = e.trim().toLowerCase();
+    if (clean) next.add(clean);
+  });
+  try {
+    localStorage.setItem(deletedEmailsKey(uid), JSON.stringify(Array.from(next)));
+  } catch {
+    // Ignore storage quota failures
+  }
+  return next;
+}
+
+export function unmarkInternEmailsDeleted(uid: string, emails: string[]): Set<string> {
+  const next = loadDeletedInternEmails(uid);
+  let changed = false;
+  emails.forEach((e) => {
+    const clean = e.trim().toLowerCase();
+    if (clean && next.delete(clean)) changed = true;
+  });
+  if (changed) {
+    try {
+      localStorage.setItem(deletedEmailsKey(uid), JSON.stringify(Array.from(next)));
+    } catch {
+      // Ignore storage quota failures
+    }
+  }
+  return next;
+}
+
 export function loadLocalActivity(uid: string): ActivityEntry[] {
   try {
     const raw = localStorage.getItem(key(uid, 'activity'));
