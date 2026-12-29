@@ -195,7 +195,7 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Top progress + mode header */}
-      <div className="bg-white border border-[#E2E8F0] rounded-lg px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div className={`bg-white border border-[#E2E8F0] rounded-lg ${isMobileMode ? 'px-3.5 py-3' : 'px-5 py-3.5'} flex flex-wrap items-center justify-between gap-2.5 sm:gap-3`}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
           <span className="font-semibold text-[#0F172A] tabular-nums">
             {focusedSet.size > 0
@@ -305,15 +305,17 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={zipping}
-                onClick={handleDownloadAllZip}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[12.5px] font-medium text-[#0F172A] bg-[#F1F5F9] border border-[#CBD5E1] rounded-md hover:bg-[#E2E8F0] cursor-pointer disabled:opacity-50 whitespace-nowrap"
-              >
-                <FileArchive className="w-3.5 h-3.5" />
-                {zipping ? 'Preparing ZIP…' : `Download PDFs ZIP (${queue.length})`}
-              </button>
+              {!isMobileMode && (
+                <button
+                  type="button"
+                  disabled={zipping}
+                  onClick={handleDownloadAllZip}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[12.5px] font-medium text-[#0F172A] bg-[#F1F5F9] border border-[#CBD5E1] rounded-md hover:bg-[#E2E8F0] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  <FileArchive className="w-3.5 h-3.5" />
+                  {zipping ? 'Preparing ZIP…' : `Download PDFs ZIP (${queue.length})`}
+                </button>
+              )}
               {unsentInQueue.length > 0 && !confirmMarkAll && (
                 <button
                   type="button"
@@ -621,7 +623,7 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
                       <Download className="w-4 h-4" />
                       1. Download Offer PDF
                     </button>
-                    <div className="text-[11px] font-mono text-[#64748B] text-center truncate px-1">
+                    <div className="text-[11px] font-mono text-[#64748B] text-center break-all px-1">
                       {pdfFilename}
                     </div>
 
@@ -635,8 +637,8 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
                       <Send className="w-4 h-4" />
                       2. Send via Gmail
                     </a>
-                    <div className="text-[11px] text-[#64748B] text-center">
-                      Opens <span className="font-mono">{ADMIN_EMAIL}</span> — attach the PDF and click Send
+                    <div className="text-[11px] text-[#64748B] text-center break-words">
+                      Opens <span className="font-mono break-all">{ADMIN_EMAIL}</span> — attach the PDF and click Send
                     </div>
 
                     <a
@@ -827,39 +829,39 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
 
             {previewTab === 'email' ? (
               <div className="bg-white border border-[#E2E8F0] rounded-lg overflow-hidden shadow-sm">
-                <div className="bg-[#F8FAFC] border-b border-[#E2E8F0] px-6 py-4 space-y-2.5 text-[13px]">
-                  <div className="flex items-start gap-3">
-                    <span className="w-16 text-[#64748B] font-medium shrink-0">From</span>
-                    <span className="font-mono text-[#0F172A]">{ADMIN_EMAIL}</span>
+                <div className={`bg-[#F8FAFC] border-b border-[#E2E8F0] ${isMobileMode ? 'px-4 py-3' : 'px-6 py-4'} space-y-2 text-[12.5px] sm:text-[13px]`}>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-14 text-[#64748B] font-medium shrink-0">From</span>
+                    <span className="font-mono text-[#0F172A] break-all min-w-0">{ADMIN_EMAIL}</span>
                   </div>
-                  <div className="flex items-start gap-3">
-                    <span className="w-16 text-[#64748B] font-medium shrink-0">To</span>
-                    <span className="font-mono text-[#0F172A]">{offer.email}</span>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-14 text-[#64748B] font-medium shrink-0">To</span>
+                    <span className="font-mono text-[#0F172A] break-all min-w-0">{offer.email}</span>
                   </div>
-                  <div className="flex items-start gap-3">
-                    <span className="w-16 text-[#64748B] font-medium shrink-0">Subject</span>
-                    <span className="font-semibold text-[#0F172A]">{offer.emailSubject}</span>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-14 text-[#64748B] font-medium shrink-0">Subject</span>
+                    <span className="font-semibold text-[#0F172A] break-words min-w-0">{offer.emailSubject}</span>
                   </div>
-                  <div className="flex items-center gap-3 pt-1">
-                    <span className="w-16 text-[#64748B] font-medium shrink-0">Attach</span>
+                  <div className="flex items-start gap-2.5 pt-1">
+                    <span className="w-14 text-[#64748B] font-medium shrink-0">Attach</span>
                     <button
                       type="button"
                       onClick={() => onDownloadPdf(activeIntern!)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-[#CBD5E1] rounded text-[12px] font-mono text-[#0F172A] hover:bg-[#F1F5F9] cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-[#CBD5E1] rounded text-[11.5px] sm:text-[12px] font-mono text-[#0F172A] hover:bg-[#F1F5F9] cursor-pointer text-left break-all min-w-0"
                     >
-                      <Download className="w-3.5 h-3.5 text-[#1E3A8A]" />
-                      {pdfFilename}
+                      <Download className="w-3.5 h-3.5 text-[#1E3A8A] shrink-0" />
+                      <span className="break-all">{pdfFilename}</span>
                     </button>
                   </div>
                 </div>
-                <div className="p-6">
-                  <pre className="whitespace-pre-wrap font-sans text-[13.5px] leading-relaxed text-[#1E293B]">
+                <div className={isMobileMode ? 'p-4' : 'p-6'}>
+                  <pre className="whitespace-pre-wrap break-words font-sans text-[13px] sm:text-[13.5px] leading-relaxed text-[#1E293B]">
                     {offer.emailBody}
                   </pre>
                 </div>
               </div>
             ) : (
-              <div className="bg-[#EEF2F6] border border-[#E2E8F0] rounded-lg p-5 lg:p-7 overflow-x-auto">
+              <div className={`bg-[#EEF2F6] border border-[#E2E8F0] rounded-lg ${isMobileMode ? 'p-2.5' : 'p-5 lg:p-7 overflow-x-auto'}`}>
                 <OfferLetterPreview offer={offer} />
               </div>
             )}

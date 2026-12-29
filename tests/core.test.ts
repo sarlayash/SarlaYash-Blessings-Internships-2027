@@ -483,5 +483,60 @@ test('getDeterministicInternDocId and extractInternsFromHistory recover missing 
   assert.match(storageSource, /fetchOfferRegistryForAdmin/);
 });
 
+test('mobile app mode enforces narrow-viewport lock, anti-zoom, zero-crop UI, and desktop-only power features', () => {
+  const indexHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+  assert.match(indexHtml, /maximum-scale=1\.0/);
+  assert.match(indexHtml, /viewport-fit=cover/);
+
+  const css = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+  assert.match(css, /@media\s*\(max-width:\s*767px\)/);
+  assert.match(css, /font-size:\s*16px\s*!important/);
+  assert.match(css, /\.no-scrollbar/);
+
+  const deviceModeSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/lib/deviceMode.tsx'),
+    'utf8'
+  );
+  assert.match(deviceModeSource, /MOBILE_BREAKPOINT_PX\s*=\s*768/);
+  assert.match(deviceModeSource, /isNarrowViewport\s*\?\s*'mobile'\s*:\s*mode/);
+  assert.match(deviceModeSource, /if \(isNarrowViewport\) return null/);
+
+  const internsSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/InternsView.tsx'),
+    'utf8'
+  );
+  assert.match(internsSource, /!isMobileMode && selectedInterns\.length > 0/);
+  assert.match(internsSource, /no-scrollbar/);
+
+  const drawerSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/InternDetailDrawer.tsx'),
+    'utf8'
+  );
+  assert.match(drawerSource, /h-\[100dvh\]/);
+  assert.match(drawerSource, /Sticky bottom primary action bar on Mobile/);
+
+  const appSource = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  assert.match(appSource, /bottomNavItems\.map/);
+  assert.match(appSource, /Available on Laptop or Desktop/);
+
+  const securitySource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/SecurityView.tsx'),
+    'utf8'
+  );
+  assert.match(securitySource, /Laptop \/ Desktop only/);
+
+  const notifSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/NotificationsView.tsx'),
+    'utf8'
+  );
+  assert.match(notifSource, /!isMobileMode && notifications\.length > 0/);
+
+  const dispatchSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/DispatchView.tsx'),
+    'utf8'
+  );
+  assert.match(dispatchSource, /!isMobileMode && \(\s*<button[^>]*handleDownloadAllZip/s);
+});
+
 
 

@@ -2642,7 +2642,7 @@ export default function App() {
                 </button>
               </div>
               <nav className="flex-1 p-3 space-y-1">
-                {navItems.map((item) => (
+                {bottomNavItems.map((item) => (
                   <button
                     key={item.id}
                     type="button"
@@ -2666,6 +2666,10 @@ export default function App() {
                     )}
                   </button>
                 ))}
+                <div className="mt-4 mx-1 px-3 py-2.5 rounded-md bg-[#F8FAFC] border border-[#E2E8F0] text-[11.5px] leading-snug text-[#64748B]">
+                  <span className="font-semibold text-[#334155]">Laptop / Desktop only:</span>{' '}
+                  Letter Builder, Bulk CSV/ZIP, Print, Firestore Rules &amp; Activity Log.
+                </div>
               </nav>
               <div className="p-4 border-t border-[#E2E8F0] space-y-3">
                 <button
@@ -2697,7 +2701,10 @@ export default function App() {
 
         {/* Main Content */}
         <div className={`flex-1 flex flex-col min-w-0 ${isMobileMode ? 'max-w-[560px] mx-auto w-full bg-[#F8FAFC] shadow-sm min-h-screen' : 'pl-[256px]'}`}>
-          <header className={`${isMobileMode ? 'h-14 px-3' : 'h-16 px-8'} bg-white border-b border-[#E2E8F0] flex items-center justify-between gap-2 sticky top-0 z-20 no-print`}>
+          <header
+            className={`${isMobileMode ? 'min-h-14 px-3' : 'h-16 px-8'} bg-white border-b border-[#E2E8F0] flex items-center justify-between gap-2 sticky top-0 z-20 no-print`}
+            style={isMobileMode ? { paddingTop: 'env(safe-area-inset-top, 0px)' } : undefined}
+          >
             <div className="flex items-center gap-2 min-w-0">
               {isMobileMode && (
                 <button
@@ -2716,7 +2723,7 @@ export default function App() {
                   className="w-7 h-7 rounded-md bg-black object-contain shrink-0 border border-[#CBD5E1]/70"
                 />
               )}
-              <h1 className={`${isMobileMode ? 'text-[16px]' : 'text-[17px]'} font-bold text-[#0F172A] truncate`}>
+              <h1 className={`${isMobileMode ? 'text-[15.5px]' : 'text-[17px]'} font-bold text-[#0F172A] truncate`}>
                 {viewTitles[view].title}
               </h1>
             </div>
@@ -2748,25 +2755,13 @@ export default function App() {
             </div>
           </header>
 
-          {isMobileMode && (
-            <div className="w-full bg-[#08080A] border-b-[2px] border-[#CAA040] no-print">
-              <img
-                src={OFFICIAL_BANNER_URL}
-                alt="SarlaYash Learning Solutions LLP"
-                referrerPolicy="no-referrer"
-                className="w-full h-auto block object-cover"
-                style={{ aspectRatio: '1247 / 333' }}
-              />
-            </div>
-          )}
-
-          <main className={`flex-1 w-full max-w-[1320px] mx-auto ${isMobileMode ? 'px-3 py-4 pb-24' : 'px-8 py-6 pb-8'} no-print`}>
+          <main className={`flex-1 w-full max-w-[1320px] mx-auto ${isMobileMode ? 'px-3 py-3.5 pb-24' : 'px-8 py-6 pb-8'} no-print`}>
             {dbError && (
               <div
                 role="alert"
-                className="mb-5 px-4 py-3.5 bg-[#FFFBEB] border border-[#FDE68A] rounded-lg flex flex-wrap items-start justify-between gap-3 text-[13px] text-[#92400E]"
+                className="mb-4 px-3.5 sm:px-4 py-3 sm:py-3.5 bg-[#FFFBEB] border border-[#FDE68A] rounded-lg flex flex-wrap items-start justify-between gap-3 text-[12.5px] sm:text-[13px] text-[#92400E]"
               >
-                <div className="flex items-start gap-2.5 flex-1 min-w-[240px]">
+                <div className="flex items-start gap-2.5 flex-1 min-w-0">
                   <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
                   <div className="space-y-2">
                     <p className="leading-relaxed">{dbError}</p>
@@ -2829,7 +2824,7 @@ export default function App() {
               </div>
             )}
 
-            <p className="text-[13.5px] text-[#64748B] mb-5">{viewTitles[view].subtitle}</p>
+            <p className={`${isMobileMode ? 'text-[12.5px] mb-3.5' : 'text-[13.5px] mb-5'} text-[#64748B]`}>{viewTitles[view].subtitle}</p>
 
             <Suspense
               fallback={
@@ -2845,9 +2840,9 @@ export default function App() {
                 {registryMissing.length > 0 && !dismissedRegistryBanner && (
                   <div
                     role="status"
-                    className="mb-4 px-4 py-3 bg-[#FFFBEB] border border-[#FDE68A] rounded-lg flex flex-wrap items-start justify-between gap-3 text-[12.5px] text-[#92400E]"
+                    className="mb-4 px-3.5 sm:px-4 py-3 bg-[#FFFBEB] border border-[#FDE68A] rounded-lg flex flex-wrap items-start justify-between gap-3 text-[12.5px] text-[#92400E]"
                   >
-                    <div className="flex items-start gap-2.5 flex-1 min-w-[240px]">
+                    <div className="flex items-start gap-2.5 flex-1 min-w-0">
                       <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-[#B45309]" />
                       <div className="space-y-1">
                         <p className="font-semibold text-[#78350F]">
@@ -2904,12 +2899,31 @@ export default function App() {
             )}
 
             {view === 'builder' && (
-              <BuilderView
-                template={template}
-                adminName={user.displayName}
-                adminEmail={user.email}
-                onSaveTemplate={handleSaveTemplate}
-              />
+              isMobileMode ? (
+                <div className="bg-white border border-[#E2E8F0] rounded-lg p-6 text-center space-y-3">
+                  <FileText className="w-8 h-8 text-[#64748B] mx-auto" />
+                  <h2 className="text-[16px] font-bold text-[#0F172A]">
+                    Available on Laptop or Desktop
+                  </h2>
+                  <p className="text-[13px] text-[#475569] leading-relaxed">
+                    Letter Builder stays on wider screens for comfortable editing alongside the full A4 offer letter preview.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setView('interns')}
+                    className="w-full h-11 text-[13.5px] font-semibold text-white bg-[#0F172A] rounded-md cursor-pointer"
+                  >
+                    Back to Interns
+                  </button>
+                </div>
+              ) : (
+                <BuilderView
+                  template={template}
+                  adminName={user.displayName}
+                  adminEmail={user.email}
+                  onSaveTemplate={handleSaveTemplate}
+                />
+              )
             )}
 
             {view === 'dispatch' && (
@@ -2978,7 +2992,26 @@ export default function App() {
             )}
 
             {view === 'activity' && (
-              <ActivityView entries={activity} loading={dataLoading} />
+              isMobileMode ? (
+                <div className="bg-white border border-[#E2E8F0] rounded-lg p-6 text-center space-y-3">
+                  <History className="w-8 h-8 text-[#64748B] mx-auto" />
+                  <h2 className="text-[16px] font-bold text-[#0F172A]">
+                    Available on Laptop or Desktop
+                  </h2>
+                  <p className="text-[13px] text-[#475569] leading-relaxed">
+                    The full Activity Log table is kept on laptop and desktop for quick reading. Check Alerts for live mobile updates.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setView('notifications')}
+                    className="w-full h-11 text-[13.5px] font-semibold text-white bg-[#0F172A] rounded-md cursor-pointer"
+                  >
+                    Open Alerts
+                  </button>
+                </div>
+              ) : (
+                <ActivityView entries={activity} loading={dataLoading} />
+              )
             )}
             </Suspense>
           </main>

@@ -187,37 +187,37 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className={isMobileMode ? 'space-y-4' : 'space-y-6'}>
       {/* KPI summary strip */}
       <section className="bg-white border border-[#E2E8F0] rounded-lg grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#E2E8F0]">
-        <div className="px-5 py-4">
-          <div className="text-[12.5px] text-[#64748B]">Blocked users</div>
-          <div className="text-[26px] font-bold text-[#991B1B] tabular-nums mt-0.5 leading-tight font-display">
+        <div className={isMobileMode ? 'px-4 py-3' : 'px-5 py-4'}>
+          <div className="text-[11.5px] sm:text-[12.5px] text-[#64748B]">Blocked users</div>
+          <div className={`${isMobileMode ? 'text-[22px]' : 'text-[26px]'} font-bold text-[#991B1B] tabular-nums mt-0.5 leading-tight font-display`}>
             {blockedUsers.length}
           </div>
         </div>
-        <div className="px-5 py-4">
-          <div className="text-[12.5px] text-[#64748B]">Revoked offers</div>
-          <div className="text-[26px] font-bold text-[#B45309] tabular-nums mt-0.5 leading-tight font-display">
+        <div className={isMobileMode ? 'px-4 py-3' : 'px-5 py-4'}>
+          <div className="text-[11.5px] sm:text-[12.5px] text-[#64748B]">Revoked offers</div>
+          <div className={`${isMobileMode ? 'text-[22px]' : 'text-[26px]'} font-bold text-[#B45309] tabular-nums mt-0.5 leading-tight font-display`}>
             {revokedCount}
           </div>
         </div>
-        <div className="px-5 py-4">
-          <div className="text-[12.5px] text-[#64748B]">Issued interns</div>
-          <div className="text-[26px] font-bold text-[#0F172A] tabular-nums mt-0.5 leading-tight font-display">
+        <div className={isMobileMode ? 'px-4 py-3' : 'px-5 py-4'}>
+          <div className="text-[11.5px] sm:text-[12.5px] text-[#64748B]">Issued interns</div>
+          <div className={`${isMobileMode ? 'text-[22px]' : 'text-[26px]'} font-bold text-[#0F172A] tabular-nums mt-0.5 leading-tight font-display`}>
             {interns.length}
           </div>
         </div>
-        <div className="px-5 py-4">
-          <div className="text-[12.5px] text-[#64748B]">Tracked sign-ins</div>
-          <div className="text-[26px] font-bold text-[#1E3A8A] tabular-nums mt-0.5 leading-tight font-display">
+        <div className={isMobileMode ? 'px-4 py-3' : 'px-5 py-4'}>
+          <div className="text-[11.5px] sm:text-[12.5px] text-[#64748B]">Tracked sign-ins</div>
+          <div className={`${isMobileMode ? 'text-[22px]' : 'text-[26px]'} font-bold text-[#1E3A8A] tabular-nums mt-0.5 leading-tight font-display`}>
             {recentActors.length}
           </div>
         </div>
       </section>
 
       {/* Manual Block Form */}
-      <section className="bg-white border border-[#E2E8F0] rounded-lg p-5 space-y-4">
+      <section className={`bg-white border border-[#E2E8F0] rounded-lg ${isMobileMode ? 'p-4 space-y-3' : 'p-5 space-y-4'}`}>
         <div>
           <h2 className="text-[15px] font-semibold text-[#0F172A]">
             Block a user or fake email
@@ -669,7 +669,8 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
         )}
       </section>
 
-      {/* Active Safeguards & Firestore Rules Action */}
+      {/* Active Safeguards & Firestore Rules Action (Laptop / Desktop only) */}
+      {!isMobileMode && (
       <section className="bg-white border border-[#E2E8F0] rounded-lg p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -719,6 +720,7 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
           ))}
         </ul>
       </section>
+      )}
     </div>
   );
 };

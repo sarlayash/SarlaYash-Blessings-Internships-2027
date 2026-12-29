@@ -28,10 +28,18 @@ export function saveDeviceMode(mode: DeviceMode): void {
   }
 }
 
+const MOBILE_BREAKPOINT_PX = 768;
+
+function getViewportWidth(): number {
+  if (typeof window === 'undefined') return 1280;
+  return window.innerWidth;
+}
+
 interface DeviceModeContextValue {
   mode: DeviceMode;
   isMobileMode: boolean;
   isLaptopMode: boolean;
+  isNarrowViewport: boolean;
   hasChosen: boolean;
   pickerOpen: boolean;
   suggestedMode: DeviceMode;
@@ -44,17 +52,41 @@ interface DeviceModeContextValue {
 const DeviceModeContext = createContext<DeviceModeContextValue | null>(null);
 
 export const DeviceModeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [viewportWidth, setViewportWidth] = useState<number>(() => getViewportWidth());
+  const isNarrowViewport = viewportWidth < MOBILE_BREAKPOINT_PX;
+
   const [suggestedMode] = useState<DeviceMode>(() => detectSuggestedDeviceMode());
   const [savedInitial] = useState<DeviceMode | null>(() => loadSavedDeviceMode());
   const [mode, setModeState] = useState<DeviceMode>(() => savedInitial ?? suggestedMode);
   const [hasChosen, setHasChosen] = useState<boolean>(() => savedInitial !== null);
-  const [pickerOpen, setPickerOpen] = useState<boolean>(() => savedInitial === null);
+  const [pickerOpen, setPickerOpen] = useState<boolean>(
+    () => savedInitial === null && getViewportWidth() >= MOBILE_BREAKPOINT_PX
+  );
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-device-mode', mode);
-  }, [mode]);
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize, { passive: true });
+    window.addEventListener('orientationchange', onResize, { passive: true });
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+    };
+  }, []);
+
+  // Real narrow phone screens always render Mobile App mode — never a cropped desktop sidebar.
+  const effectiveMode: DeviceMode = isNarrowViewport ? 'mobile' : mode;
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-device-mode', effectiveMode);
+  }, [effectiveMode]);
 
   const setMode = useCallback((next: DeviceMode) => {
+    if (getViewportWidth() < MOBILE_BREAKPOINT_PX && next === 'laptop') {
+      setModeState('mobile');
+      setHasChosen(true);
+      setPickerOpen(false);
+      return;
+    }
     setModeState(next);
     setHasChosen(true);
     setPickerOpen(false);
@@ -62,6 +94,7 @@ export const DeviceModeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, []);
 
   const toggleMode = useCallback(() => {
+    if (getViewportWidth() < MOBILE_BREAKPOINT_PX) return;
     setModeState((prev) => {
       const next: DeviceMode = prev === 'mobile' ? 'laptop' : 'mobile';
       saveDeviceMode(next);
@@ -70,27 +103,32 @@ export const DeviceModeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     });
   }, []);
 
-  const openPicker = useCallback(() => setPickerOpen(true), []);
+  const openPicker = useCallback(() => {
+    if (getViewportWidth() < MOBILE_BREAKPOINT_PX) return;
+    setPickerOpen(true);
+  }, []);
+
   const closePicker = useCallback(() => {
     setHasChosen(true);
-    saveDeviceMode(mode);
+    saveDeviceMode(effectiveMode);
     setPickerOpen(false);
-  }, [mode]);
+  }, [effectiveMode]);
 
   const value = useMemo<DeviceModeContextValue>(
     () => ({
-      mode,
-      isMobileMode: mode === 'mobile',
-      isLaptopMode: mode === 'laptop',
+      mode: effectiveMode,
+      isMobileMode: effectiveMode === 'mobile',
+      isLaptopMode: effectiveMode === 'laptop',
+      isNarrowViewport,
       hasChosen,
-      pickerOpen,
+      pickerOpen: !isNarrowViewport && pickerOpen,
       suggestedMode,
       setMode,
       toggleMode,
       openPicker,
       closePicker,
     }),
-    [mode, hasChosen, pickerOpen, suggestedMode, setMode, toggleMode, openPicker, closePicker]
+    [effectiveMode, isNarrowViewport, hasChosen, pickerOpen, suggestedMode, setMode, toggleMode, openPicker, closePicker]
   );
 
   return <DeviceModeContext.Provider value={value}>{children}</DeviceModeContext.Provider>;
@@ -103,6 +141,7 @@ export function useDeviceMode(): DeviceModeContextValue {
       mode: 'laptop',
       isMobileMode: false,
       isLaptopMode: true,
+      isNarrowViewport: false,
       hasChosen: true,
       pickerOpen: false,
       suggestedMode: 'laptop',
@@ -121,13 +160,15 @@ interface DeviceModeToggleProps {
 }
 
 /**
- * Compact 1-tap Mobile / Laptop switcher pill that updates the entire layout immediately.
+ * Compact 1-tap Mobile / Laptop switcher pill shown on tablets & desktops (hidden on real phones).
  */
 export const DeviceModeToggle: React.FC<DeviceModeToggleProps> = ({
   compact = false,
   className = '',
 }) => {
-  const { mode, setMode } = useDeviceMode();
+  const { mode, isNarrowViewport, setMode } = useDeviceMode();
+
+  if (isNarrowViewport) return null;
 
   return (
     <div
@@ -168,8 +209,8 @@ export const DeviceModeToggle: React.FC<DeviceModeToggleProps> = ({
 };
 
 /**
- * First-visit preference prompt: lets the user choose Mobile App or Laptop Workspace once.
- * Immediately switches all navigation, cards, previews, and touch controls without reload.
+ * First-visit preference prompt: lets desktop/tablet users choose Mobile App or Laptop Workspace once.
+ * Narrow phone screens automatically launch in Mobile App mode without interruption.
  */
 export const DeviceModePicker: React.FC = () => {
   const { pickerOpen, suggestedMode, setMode, closePicker } = useDeviceMode();

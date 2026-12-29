@@ -176,63 +176,90 @@ export const InternsView: React.FC<InternsViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* KPI Summary Strip — flat single surface with hairline dividers */}
-      <section className="bg-white border border-[#E2E8F0] rounded-lg grid grid-cols-2 lg:grid-cols-5 divide-y lg:divide-y-0 lg:divide-x divide-[#E2E8F0]">
-        <div className="px-5 py-4">
-          <div className="text-[12.5px] text-[#64748B]">Total interns</div>
-          <div className="text-[26px] font-bold text-[#0F172A] tabular-nums mt-0.5 leading-tight font-display">
-            {counts.total}
+    <div className={isMobileMode ? 'space-y-4' : 'space-y-6'}>
+      {/* KPI Summary Strip — compact 3-col bar on mobile, full 5-col strip on laptop */}
+      {isMobileMode ? (
+        <section className="bg-white border border-[#E2E8F0] rounded-lg grid grid-cols-3 divide-x divide-[#E2E8F0]">
+          <div className="px-3 py-3 text-center">
+            <div className="text-[11px] font-medium text-[#64748B]">Total</div>
+            <div className="text-[20px] font-bold text-[#0F172A] tabular-nums leading-tight font-display">
+              {counts.total}
+            </div>
           </div>
-        </div>
-        <div className="px-5 py-4">
-          <div className="text-[12.5px] text-[#64748B]">Ready to send</div>
-          <div className="text-[26px] font-bold text-[#B45309] tabular-nums mt-0.5 leading-tight font-display">
-            {counts.ready}
+          <div className="px-3 py-3 text-center">
+            <div className="text-[11px] font-medium text-[#64748B]">Ready</div>
+            <div className="text-[20px] font-bold text-[#B45309] tabular-nums leading-tight font-display">
+              {counts.ready}
+            </div>
           </div>
-        </div>
-        <div className="px-5 py-4">
-          <div className="text-[12.5px] text-[#64748B]">PDF downloaded</div>
-          <div className="text-[26px] font-bold text-[#1E3A8A] tabular-nums mt-0.5 leading-tight font-display">
-            {counts.downloaded}
+          <div className="px-3 py-3 text-center">
+            <div className="text-[11px] font-medium text-[#64748B]">Accepted</div>
+            <div className="text-[20px] font-bold text-[#15803D] tabular-nums leading-tight font-display">
+              {counts.accepted}
+            </div>
           </div>
-        </div>
-        <div className="px-5 py-4">
-          <div className="text-[12.5px] text-[#64748B]">Sent / Ack.</div>
-          <div className="text-[26px] font-bold text-[#0369A1] tabular-nums mt-0.5 leading-tight font-display">
-            {counts.sent + counts.acknowledged}
+        </section>
+      ) : (
+        <section className="bg-white border border-[#E2E8F0] rounded-lg grid grid-cols-2 lg:grid-cols-5 divide-y lg:divide-y-0 lg:divide-x divide-[#E2E8F0]">
+          <div className="px-5 py-4">
+            <div className="text-[12.5px] text-[#64748B]">Total interns</div>
+            <div className="text-[26px] font-bold text-[#0F172A] tabular-nums mt-0.5 leading-tight font-display">
+              {counts.total}
+            </div>
           </div>
-        </div>
-        <div className="px-5 py-4 col-span-2 lg:col-span-1">
-          <div className="text-[12.5px] text-[#64748B]">Accepted</div>
-          <div className="text-[26px] font-bold text-[#15803D] tabular-nums mt-0.5 leading-tight font-display">
-            {counts.accepted}
+          <div className="px-5 py-4">
+            <div className="text-[12.5px] text-[#64748B]">Ready to send</div>
+            <div className="text-[26px] font-bold text-[#B45309] tabular-nums mt-0.5 leading-tight font-display">
+              {counts.ready}
+            </div>
           </div>
-        </div>
-      </section>
+          <div className="px-5 py-4">
+            <div className="text-[12.5px] text-[#64748B]">PDF downloaded</div>
+            <div className="text-[26px] font-bold text-[#1E3A8A] tabular-nums mt-0.5 leading-tight font-display">
+              {counts.downloaded}
+            </div>
+          </div>
+          <div className="px-5 py-4">
+            <div className="text-[12.5px] text-[#64748B]">Sent / Ack.</div>
+            <div className="text-[26px] font-bold text-[#0369A1] tabular-nums mt-0.5 leading-tight font-display">
+              {counts.sent + counts.acknowledged}
+            </div>
+          </div>
+          <div className="px-5 py-4 col-span-2 lg:col-span-1">
+            <div className="text-[12.5px] text-[#64748B]">Accepted</div>
+            <div className="text-[26px] font-bold text-[#15803D] tabular-nums mt-0.5 leading-tight font-display">
+              {counts.accepted}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Ultra-simple Quick Add Bar (Name & Email ONLY) */}
-      <section className="bg-white border border-[#E2E8F0] rounded-lg p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-3.5">
-          <div>
+      <section className={`bg-white border border-[#E2E8F0] rounded-lg ${isMobileMode ? 'p-4' : 'p-5'}`}>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <div className="min-w-0">
             <h2 className="text-[15px] font-semibold text-[#0F172A]">
               Add an intern
             </h2>
-            <p className="text-[12.5px] text-[#64748B]">
-              Only name and email are required — role ({template.defaultRole}), dates, and letterhead apply automatically.
+            <p className="text-[12px] sm:text-[12.5px] text-[#64748B]">
+              {isMobileMode
+                ? 'Just name and email — offer defaults apply automatically.'
+                : `Only name and email are required — role (${template.defaultRole}), dates, and letterhead apply automatically.`}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onOpenBulkModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            Bulk Paste / CSV
-          </button>
+          {!isMobileMode && (
+            <button
+              type="button"
+              onClick={onOpenBulkModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Bulk Paste / CSV
+            </button>
+          )}
         </div>
 
-        <form onSubmit={handleQuickAddSubmit} className="grid sm:grid-cols-[1fr_1.2fr_auto] gap-3 items-start">
+        <form onSubmit={handleQuickAddSubmit} className={isMobileMode ? 'space-y-2.5' : 'grid sm:grid-cols-[1fr_1.2fr_auto] gap-3 items-start'}>
           <div>
             <label htmlFor="quick-name" className="sr-only">Full name</label>
             <input
@@ -244,7 +271,7 @@ export const InternsView: React.FC<InternsViewProps> = ({
                 if (formError) setFormError(null);
               }}
               placeholder="Intern full name"
-              className="w-full h-[40px] px-3.5 text-[13.5px] bg-[#F8FAFC] border border-[#CBD5E1] rounded-md text-[#0F172A] placeholder:text-[#94A3B8] focus:bg-white focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
+              className={`w-full ${isMobileMode ? 'h-11 text-[16px]' : 'h-[40px] text-[13.5px]'} px-3.5 bg-[#F8FAFC] border border-[#CBD5E1] rounded-md text-[#0F172A] placeholder:text-[#94A3B8] focus:bg-white focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15`}
             />
           </div>
           <div>
@@ -258,13 +285,13 @@ export const InternsView: React.FC<InternsViewProps> = ({
                 if (formError) setFormError(null);
               }}
               placeholder="intern@example.com"
-              className="w-full h-[40px] px-3.5 text-[13.5px] bg-[#F8FAFC] border border-[#CBD5E1] rounded-md text-[#0F172A] placeholder:text-[#94A3B8] focus:bg-white focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15"
+              className={`w-full ${isMobileMode ? 'h-11 text-[16px]' : 'h-[40px] text-[13.5px]'} px-3.5 bg-[#F8FAFC] border border-[#CBD5E1] rounded-md text-[#0F172A] placeholder:text-[#94A3B8] focus:bg-white focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15`}
             />
           </div>
           <button
             type="submit"
             disabled={adding}
-            className="h-[40px] px-5 inline-flex items-center justify-center gap-1.5 text-[13.5px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+            className={`${isMobileMode ? 'w-full h-11 text-[14px]' : 'h-[40px] px-5 text-[13.5px]'} inline-flex items-center justify-center gap-1.5 font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60`}
           >
             <Plus className="w-4 h-4" />
             {adding ? 'Adding…' : 'Add Intern'}
@@ -281,8 +308,45 @@ export const InternsView: React.FC<InternsViewProps> = ({
       {/* Toolbar + Data Table */}
       <section className="bg-white border border-[#E2E8F0] rounded-lg overflow-hidden">
         {/* Filter & Search bar */}
-        <div className="px-5 py-3.5 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
+        {isMobileMode ? (
+          <div className="p-3.5 border-b border-[#E2E8F0] space-y-2.5">
+            <div className="relative w-full">
+              <Search className="w-4 h-4 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search name, email, ref…"
+                className="h-10 pl-9 pr-3 w-full text-[16px] bg-[#F8FAFC] border border-[#CBD5E1] rounded-md text-[#0F172A] placeholder:text-[#94A3B8] focus:bg-white focus:border-[#1E3A8A] focus:outline-none"
+              />
+            </div>
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              {(
+                [
+                  ['all', `All (${counts.total})`],
+                  ['ready', `Ready (${counts.ready})`],
+                  ['sent', `Sent (${counts.sent})`],
+                  ['accepted', `Accepted (${counts.accepted})`],
+                ] as Array<[StatusFilter, string]>
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setFilter(key)}
+                  className={`px-3 py-1.5 text-[12px] font-medium rounded-md transition-colors tabular-nums whitespace-nowrap shrink-0 cursor-pointer border ${
+                    filter === key
+                      ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                      : 'bg-[#F8FAFC] text-[#475569] border-[#E2E8F0]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="px-5 py-3.5 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F1F5F9] rounded-md">
                 {(
                   [
@@ -294,68 +358,69 @@ export const InternsView: React.FC<InternsViewProps> = ({
                     ['accepted', `Accepted (${counts.accepted})`],
                   ] as Array<[StatusFilter, string]>
                 ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setFilter(key)}
-                  className={`px-3 py-1.5 text-[12px] font-medium rounded transition-colors tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
-                    filter === key
-                      ? 'bg-white text-[#0F172A] shadow-sm'
-                      : 'text-[#475569] hover:text-[#0F172A]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setFilter(key)}
+                    className={`px-3 py-1.5 text-[12px] font-medium rounded transition-colors tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                      filter === key
+                        ? 'bg-white text-[#0F172A] shadow-sm'
+                        : 'text-[#475569] hover:text-[#0F172A]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search name, email, ref…"
+                  className="h-[34px] pl-8 pr-3 w-[220px] text-[12.5px] bg-[#F8FAFC] border border-[#CBD5E1] rounded-md text-[#0F172A] placeholder:text-[#94A3B8] focus:bg-white focus:border-[#1E3A8A] focus:outline-none"
+                />
+              </div>
             </div>
 
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search name, email, ref…"
-                className="h-[34px] pl-8 pr-3 w-[220px] text-[12.5px] bg-[#F8FAFC] border border-[#CBD5E1] rounded-md text-[#0F172A] placeholder:text-[#94A3B8] focus:bg-white focus:border-[#1E3A8A] focus:outline-none"
-              />
+            <div className="flex flex-wrap items-center gap-2">
+              {interns.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleExportCsv}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    Export CSV
+                  </button>
+                  <button
+                    type="button"
+                    disabled={zipping}
+                    onClick={() =>
+                      handleDownloadZipClick(
+                        selectedInterns.length > 0 ? selectedInterns : filtered
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12.5px] font-medium text-[#0F172A] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                  >
+                    <FileArchive className="w-3.5 h-3.5" />
+                    {zipping
+                      ? 'Preparing ZIP…'
+                      : selectedInterns.length > 0
+                      ? `Download ZIP (${selectedInterns.length})`
+                      : 'Download All ZIP'}
+                  </button>
+                </>
+              )}
             </div>
           </div>
+        )}
 
-          <div className="flex flex-wrap items-center gap-2">
-            {interns.length > 0 && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleExportCsv}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5" />
-                  Export CSV
-                </button>
-                <button
-                  type="button"
-                  disabled={zipping}
-                  onClick={() =>
-                    handleDownloadZipClick(
-                      selectedInterns.length > 0 ? selectedInterns : filtered
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12.5px] font-medium text-[#0F172A] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
-                >
-                  <FileArchive className="w-3.5 h-3.5" />
-                  {zipping
-                    ? 'Preparing ZIP…'
-                    : selectedInterns.length > 0
-                    ? `Download ZIP (${selectedInterns.length})`
-                    : 'Download All ZIP'}
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Contextual bulk action bar when rows are selected */}
-        {selectedInterns.length > 0 && (
+        {/* Contextual bulk action bar when rows are selected (desktop/laptop only) */}
+        {!isMobileMode && selectedInterns.length > 0 && (
           <div className="px-5 py-2.5 bg-[#EFF6FF] border-b border-[#BFDBFE] flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
             <span className="font-medium text-[#1E3A8A] tabular-nums">
               {selectedInterns.length} selected
@@ -407,18 +472,20 @@ export const InternsView: React.FC<InternsViewProps> = ({
             ))}
           </div>
         ) : filtered.length === 0 ? (
-          <div className="px-6 py-16 text-center">
+          <div className="px-6 py-12 sm:py-16 text-center">
             <h3 className="text-[15.5px] font-semibold text-[#0F172A]">
               {interns.length === 0
                 ? 'No interns added yet'
                 : 'No interns match your filter'}
             </h3>
-            <p className="text-[13.5px] text-[#64748B] mt-1.5 max-w-md mx-auto">
+            <p className="text-[13px] sm:text-[13.5px] text-[#64748B] mt-1.5 max-w-md mx-auto">
               {interns.length === 0
-                ? 'Add your first intern using their name and email above, or paste a whole batch from a spreadsheet.'
+                ? isMobileMode
+                  ? 'Add an intern using their name and email above. Bulk CSV paste is available on Laptop / Desktop.'
+                  : 'Add your first intern using their name and email above, or paste a whole batch from a spreadsheet.'
                 : 'Try clearing your search or switching to the All tab to view every record.'}
             </p>
-            {interns.length === 0 && (
+            {interns.length === 0 && !isMobileMode && (
               <button
                 type="button"
                 onClick={onOpenBulkModal}
@@ -458,39 +525,29 @@ export const InternsView: React.FC<InternsViewProps> = ({
                 : intern.status === 'downloaded'
                 ? 'text-[#1E3A8A] bg-[#EFF6FF] border-[#BFDBFE]'
                 : 'text-[#B45309] bg-[#FFFBEB] border-[#FDE68A]';
-              const checked = selectedIds.has(intern.id);
 
               return (
-                <li key={intern.id} className="p-4 space-y-3 bg-white">
-                  <div className="flex items-start gap-3">
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleOne(intern.id)}
-                      aria-label={`Select ${intern.name}`}
-                      className="mt-1 w-4 h-4 rounded border-[#CBD5E1] accent-[#0F172A] shrink-0"
-                    />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onSelectIntern(intern)}
-                          className="text-left text-[15px] font-semibold text-[#0F172A] leading-snug break-words cursor-pointer"
-                        >
-                          {intern.name}
-                        </button>
-                        <span className={`px-2 py-0.5 text-[11px] font-semibold border rounded shrink-0 ${statusClass}`}>
-                          {statusText}
-                        </span>
-                      </div>
-                      <div className="text-[12.5px] font-mono text-[#64748B] break-all">
-                        {intern.email}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] text-[#64748B]">
-                        <span className="font-mono text-[#475569]">{intern.offerRef}</span>
-                        <span>·</span>
-                        <span>{resolved.role}</span>
-                      </div>
+                <li key={intern.id} className="p-3.5 space-y-2.5 bg-white">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onSelectIntern(intern)}
+                        className="text-left text-[15px] font-semibold text-[#0F172A] leading-snug break-words cursor-pointer min-w-0"
+                      >
+                        {intern.name}
+                      </button>
+                      <span className={`px-2 py-0.5 text-[11px] font-semibold border rounded shrink-0 ${statusClass}`}>
+                        {statusText}
+                      </span>
+                    </div>
+                    <div className="text-[12px] font-mono text-[#64748B] break-all">
+                      {intern.email}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-[#64748B]">
+                      <span className="font-mono text-[#475569]">{intern.offerRef}</span>
+                      <span>·</span>
+                      <span className="truncate max-w-full">{resolved.role}</span>
                     </div>
                   </div>
 

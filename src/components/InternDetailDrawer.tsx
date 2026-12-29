@@ -21,6 +21,7 @@ import {
   resolveOfferForIntern,
 } from '../lib/defaults';
 import { ADMIN_EMAIL } from '../lib/firebase';
+import { useDeviceMode } from '../lib/deviceMode';
 import { findDuplicateInternByEmail } from '../lib/internMerge';
 import { getOfferPdfFilename } from '../lib/pdfGenerator';
 import { InternRecord, OfferTemplate } from '../types';
@@ -56,6 +57,7 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
   onToggleBlock,
   onEmailAction,
 }) => {
+  const { isMobileMode } = useDeviceMode();
   const [tab, setTab] = useState<'preview' | 'email' | 'customize'>('preview');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -198,31 +200,38 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl bg-[#F8FAFC] h-full shadow-2xl border-l border-[#E2E8F0] flex flex-col"
+        className={
+          isMobileMode
+            ? 'w-full h-[100dvh] bg-[#F8FAFC] flex flex-col overflow-hidden'
+            : 'w-full max-w-4xl bg-[#F8FAFC] h-full shadow-2xl border-l border-[#E2E8F0] flex flex-col'
+        }
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="bg-white border-b border-[#E2E8F0] px-6 py-4 flex items-start justify-between gap-4">
+        <div
+          className={`bg-white border-b border-[#E2E8F0] ${isMobileMode ? 'px-4 py-3' : 'px-6 py-4'} flex items-start justify-between gap-3 shrink-0`}
+          style={isMobileMode ? { paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))' } : undefined}
+        >
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-[#64748B] mb-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] sm:text-[12px] text-[#64748B] mb-0.5">
               <span className="font-mono tabular-nums">{intern.offerRef}</span>
               <span aria-hidden="true">·</span>
               <span className={`font-medium ${statusColor}`}>{statusLabel}</span>
-              {intern.sentAt && (
+              {!isMobileMode && intern.sentAt && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span>Sent {formatShortDateTime(intern.sentAt)}</span>
                 </>
               )}
             </div>
-            <h2 className="text-[19px] font-bold text-[#0F172A] truncate">{intern.name}</h2>
-            <div className="text-[13px] text-[#475569] truncate">{intern.email}</div>
+            <h2 className={`${isMobileMode ? 'text-[16.5px]' : 'text-[19px]'} font-bold text-[#0F172A] truncate`}>{intern.name}</h2>
+            <div className="text-[12.5px] sm:text-[13px] text-[#475569] truncate">{intern.email}</div>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="text-[#64748B] hover:text-[#0F172A] p-1.5 rounded-md hover:bg-[#F1F5F9] cursor-pointer"
+            className="text-[#64748B] hover:text-[#0F172A] p-2 -mr-1 rounded-md hover:bg-[#F1F5F9] cursor-pointer shrink-0"
             aria-label="Close drawer"
           >
             <X className="w-5 h-5" />
@@ -230,14 +239,20 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
         </div>
 
         {/* Action Strip */}
-        <div className="bg-white border-b border-[#E2E8F0] px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
-          <div className="flex items-center gap-1 p-1 bg-[#F1F5F9] rounded-md overflow-x-auto max-w-full">
+        <div className={`bg-white border-b border-[#E2E8F0] ${isMobileMode ? 'px-3 py-2' : 'px-6 py-3'} flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 shrink-0`}>
+          <div className={`flex items-center gap-1 p-1 bg-[#F1F5F9] rounded-md ${isMobileMode ? 'grid grid-cols-3 w-full' : 'overflow-x-auto max-w-full'}`}>
             {(
-              [
-                ['preview', 'Offer Letter'],
-                ['email', 'Email Draft'],
-                ['customize', 'Edit Details'],
-              ] as const
+              isMobileMode
+                ? ([
+                    ['preview', 'Letter'],
+                    ['email', 'Email'],
+                    ['customize', 'Edit'],
+                  ] as const)
+                : ([
+                    ['preview', 'Offer Letter'],
+                    ['email', 'Email Draft'],
+                    ['customize', 'Edit Details'],
+                  ] as const)
             ).map(([key, label]) => (
               <button
                 key={key}
@@ -254,53 +269,55 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onDownloadPdf(liveIntern)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[12.5px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Download PDF
-            </button>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              title="Print offer letter"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              Print
-            </button>
-            <button
-              type="button"
-              onClick={() => onToggleBlock(intern, !isBlocked)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium rounded-md border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                isBlocked
-                  ? 'text-[#15803D] bg-[#F0FDF4] border-[#BBF7D0] hover:bg-[#DCFCE7]'
-                  : 'text-[#991B1B] bg-[#FEF2F2] border-[#FECACA] hover:bg-[#FEE2E2]'
-              }`}
-            >
-              {isBlocked ? <Unlock className="w-3.5 h-3.5" /> : <Ban className="w-3.5 h-3.5" />}
-              {isBlocked ? 'Unblock User' : 'Block & Revoke'}
-            </button>
-            {!isDispatched && !isBlocked && (
+          {!isMobileMode && (
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => onMarkSent(intern)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#15803D] bg-white border border-[#BBF7D0] rounded-md hover:bg-[#F0FDF4] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                onClick={() => onDownloadPdf(liveIntern)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[12.5px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Mark Sent
+                <Download className="w-3.5 h-3.5" />
+                Download PDF
               </button>
-            )}
-          </div>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#334155] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                title="Print offer letter"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Print
+              </button>
+              <button
+                type="button"
+                onClick={() => onToggleBlock(intern, !isBlocked)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium rounded-md border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  isBlocked
+                    ? 'text-[#15803D] bg-[#F0FDF4] border-[#BBF7D0] hover:bg-[#DCFCE7]'
+                    : 'text-[#991B1B] bg-[#FEF2F2] border-[#FECACA] hover:bg-[#FEE2E2]'
+                }`}
+              >
+                {isBlocked ? <Unlock className="w-3.5 h-3.5" /> : <Ban className="w-3.5 h-3.5" />}
+                {isBlocked ? 'Unblock User' : 'Block & Revoke'}
+              </button>
+              {!isDispatched && !isBlocked && (
+                <button
+                  type="button"
+                  onClick={() => onMarkSent(intern)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-[#15803D] bg-white border border-[#BBF7D0] rounded-md hover:bg-[#F0FDF4] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Mark Sent
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-3 sm:p-6">
+        <div className={`flex-1 overflow-y-auto overflow-x-hidden min-w-0 ${isMobileMode ? 'p-3 pb-6' : 'p-6'}`}>
           {isBlocked && (
-            <div className="max-w-[794px] mx-auto mb-5 bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-[13px] text-[#991B1B]">
+            <div className="max-w-[794px] mx-auto mb-4 bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-[12.5px] sm:text-[13px] text-[#991B1B]">
               <span>
                 <strong>Access Blocked &amp; Offer Revoked.</strong> This user cannot view, download, acknowledge, or accept this offer letter.
               </span>
@@ -398,7 +415,7 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
                     Open Mail App
                   </a>
                 </div>
-                <div className="text-[11.5px] font-mono text-[#64748B] mt-3">
+                <div className="text-[11.5px] font-mono text-[#64748B] mt-3 break-all">
                   Attach: {pdfFilename}
                 </div>
               </div>
@@ -461,7 +478,7 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
           )}
 
           {tab === 'customize' && (
-            <form onSubmit={handleSave} className="max-w-2xl mx-auto bg-white border border-[#E2E8F0] rounded-lg p-6 space-y-5">
+            <form onSubmit={handleSave} className={`max-w-2xl mx-auto bg-white border border-[#E2E8F0] rounded-lg ${isMobileMode ? 'p-4' : 'p-6'} space-y-4 sm:space-y-5`}>
               <div>
                 <h3 className="text-[15px] font-semibold text-[#0F172A]">
                   Per-intern details &amp; optional overrides
@@ -626,6 +643,46 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
             </form>
           )}
         </div>
+
+        {/* Sticky bottom primary action bar on Mobile */}
+        {isMobileMode && (
+          <div
+            className="bg-white border-t border-[#E2E8F0] px-3 py-2.5 flex items-center gap-2 shrink-0 shadow-[0_-4px_16px_rgba(15,23,42,0.06)]"
+            style={{ paddingBottom: 'max(0.625rem, env(safe-area-inset-bottom, 0px))' }}
+          >
+            <button
+              type="button"
+              onClick={() => onDownloadPdf(liveIntern)}
+              className="flex-1 h-11 inline-flex items-center justify-center gap-1.5 px-3 text-[13.5px] font-semibold text-white bg-[#0F172A] rounded-md cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              Download PDF
+            </button>
+            {!isDispatched && !isBlocked ? (
+              <button
+                type="button"
+                onClick={() => onMarkSent(intern)}
+                className="flex-1 h-11 inline-flex items-center justify-center gap-1.5 px-3 text-[13.5px] font-semibold text-[#15803D] bg-[#F0FDF4] border border-[#BBF7D0] rounded-md cursor-pointer"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                Mark Sent
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onToggleBlock(intern, !isBlocked)}
+                className={`h-11 px-3.5 inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold rounded-md border cursor-pointer shrink-0 ${
+                  isBlocked
+                    ? 'text-[#15803D] bg-[#F0FDF4] border-[#BBF7D0]'
+                    : 'text-[#991B1B] bg-[#FEF2F2] border-[#FECACA]'
+                }`}
+              >
+                {isBlocked ? <Unlock className="w-4 h-4" /> : <Ban className="w-4 h-4" />}
+                {isBlocked ? 'Unblock' : 'Block'}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Hidden print-only mount for window.print() */}

@@ -22,6 +22,7 @@ import {
   formatShortDateTime,
 } from '../lib/defaults';
 import { ADMIN_EMAIL } from '../lib/firebase';
+import { useDeviceMode } from '../lib/deviceMode';
 import { AppNotification, InternRecord, NotificationType } from '../types';
 
 interface NotificationsViewProps {
@@ -106,6 +107,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   onOpenIntern,
   onOpenSecurity,
 }) => {
+  const { isMobileMode } = useDeviceMode();
   const [filter, setFilter] = useState<FilterKey>('all');
   const [addingNotifId, setAddingNotifId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState('');
@@ -195,21 +197,27 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Top action strip */}
-      <div className="bg-white border border-[#E2E8F0] rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
+      <div className={`bg-white border border-[#E2E8F0] rounded-lg ${isMobileMode ? 'px-4 py-3.5' : 'px-5 py-4'} flex flex-wrap items-center justify-between gap-3`}>
+        <div className="min-w-0">
           <h2 className="text-[15px] font-semibold text-[#0F172A]">
             {unreadCount > 0
               ? `${unreadCount} unread alert${unreadCount === 1 ? '' : 's'}`
               : 'All caught up'}
           </h2>
-          <p className="text-[12.5px] text-[#64748B] mt-0.5 leading-relaxed">
-            Alerts log every learner sign-in, offer view, PDF download, acknowledgment, acceptance, and question. Forward digests to{' '}
-            <span className="font-mono text-[#334155] break-all">{ADMIN_NOTIFICATION_EMAILS.join(' & ')}</span>.
+          <p className="text-[12px] sm:text-[12.5px] text-[#64748B] mt-0.5 leading-relaxed">
+            {isMobileMode ? (
+              'Live learner sign-ins, offer views, acceptances, and questions.'
+            ) : (
+              <>
+                Alerts log every learner sign-in, offer view, PDF download, acknowledgment, acceptance, and question. Forward digests to{' '}
+                <span className="font-mono text-[#334155] break-all">{ADMIN_NOTIFICATION_EMAILS.join(' & ')}</span>.
+              </>
+            )}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {notifications.length > 0 && (
+          {!isMobileMode && notifications.length > 0 && (
             <>
               <a
                 href={emailDigest.gmailHref}
@@ -235,7 +243,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded-md hover:bg-[#FEE2E2] cursor-pointer whitespace-nowrap"
           >
             <ShieldCheck className="w-3.5 h-3.5" />
-            Blocked Users ({blockedEmails.size})
+            Blocked ({blockedEmails.size})
           </button>
           {unreadCount > 0 && (
             <button
@@ -252,7 +260,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
 
       {/* Filters + List */}
       <div className="bg-white border border-[#E2E8F0] rounded-lg overflow-hidden">
-        <div className="px-5 py-3 border-b border-[#E2E8F0] flex flex-wrap items-center gap-1.5">
+        <div className={`${isMobileMode ? 'px-3 py-2.5 overflow-x-auto no-scrollbar flex-nowrap' : 'px-5 py-3 flex-wrap'} border-b border-[#E2E8F0] flex items-center gap-1.5`}>
           {(
             [
               ['all', `All (${notifications.length})`],
@@ -266,7 +274,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
               key={key}
               type="button"
               onClick={() => setFilter(key)}
-              className={`px-3 py-1.5 text-[12px] font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-3 py-1.5 text-[12px] font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 filter === key
                   ? 'bg-[#0F172A] text-white'
                   : 'text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A]'

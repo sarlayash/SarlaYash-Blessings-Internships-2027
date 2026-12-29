@@ -17,7 +17,8 @@
     -webkit-text-size-adjust: 100%;
   }
 
-  body {
+  body,
+  #root {
     max-width: 100%;
     overflow-x: clip;
     overscroll-behavior-x: none;
@@ -31,7 +32,7 @@
   }
 }
 
-/* Mobile App Mode: zero accidental input zoom & crisp touch controls */
+/* Mobile App Mode & real narrow phones: zero accidental input zoom & crisp touch controls */
 html[data-device-mode="mobile"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
 html[data-device-mode="mobile"] select,
 html[data-device-mode="mobile"] textarea {
@@ -41,6 +42,27 @@ html[data-device-mode="mobile"] textarea {
 html[data-device-mode="mobile"] button,
 html[data-device-mode="mobile"] a {
   touch-action: manipulation;
+}
+
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  button,
+  a {
+    touch-action: manipulation;
+  }
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 .tabular-nums {
