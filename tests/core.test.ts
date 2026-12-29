@@ -14,6 +14,7 @@ import {
   dedupeNewInternEntries,
   extractInternsFromHistory,
   findDuplicateInternByEmail,
+  findInternsNeedingOfferSync,
   getDeterministicInternDocId,
   mergeAllInternSources,
 } from '../src/lib/internMerge';
@@ -537,6 +538,176 @@ test('mobile app mode enforces narrow-viewport lock, anti-zoom, zero-crop UI, an
   );
   assert.match(dispatchSource, /!isMobileMode && \(\s*<button[^>]*handleDownloadAllZip/s);
 });
+
+test('findInternsNeedingOfferSync detects missing/desynced Cloud offers and reissue preserves all progress', () => {
+  const tpl = createDefaultTemplate('Kapil', 'kapilnarula27july@gmail.com');
+  const baseIntern = (overrides: Partial<InternRecord>): InternRecord => ({
+    ...SAMPLE_INTERN,
+    ...overrides,
+  });
+
+  const healthy = baseIntern({
+    id: 'int_healthy',
+    name: 'Healthy Learner',
+    email: 'healthy@example.com',
+    offerRef: 'SYB-2027-0101',
+    status: 'accepted',
+    downloadCount: 2,
+    acceptedSignature: 'Healthy Learner',
+    reissuedAt: 1700000090000,
+    reissueCount: 1,
+  });
+  const missingCloud = baseIntern({
+    id: 'int_missing',
+    name: 'Missing Cloud User',
+    email: 'missing@example.com',
+    offerRef: 'SYB-2027-0102',
+    status: 'sent',
+    downloadCount: 1,
+  });
+  const mixedCaseDoc = baseIntern({
+    id: 'int_mixed',
+    name: 'Mixed Case User',
+    email: 'mixedcase@example.com',
+    offerRef: 'SYB-2027-0103',
+    status: 'sent',
+  });
+  const missingSnapshot = baseIntern({
+    id: 'int_nosnap',
+    name: 'No Snapshot User',
+    email: 'nosnap@example.com',
+    offerRef: 'SYB-2027-0104',
+    status: 'ready',
+  });
+  const staleRevoked = baseIntern({
+    id: 'int_stale',
+    name: 'Stale Revoked User',
+    email: 'stalerevoked@example.com',
+    offerRef: 'SYB-2027-0105',
+    status: 'sent',
+    revoked: false,
+  });
+  const blockedUser = baseIntern({
+    id: 'int_blocked',
+    name: 'Blocked User',
+    email: 'blocked@example.com',
+    offerRef: 'SYB-2027-0106',
+    status: 'sent',
+  });
+
+  const audit = findInternsNeedingOfferSync({
+    interns: [healthy, missingCloud, mixedCaseDoc, missingSnapshot, staleRevoked, blockedUser],
+    cloudOffersByDocId: {
+      'healthy@example.com': {
+        ...healthy,
+        adminUid: 'admin-uid',
+        templateSnapshot: tpl,
+      },
+      'MixedCase@Example.com': {
+        ...mixedCaseDoc,
+        email: 'mixedcase@example.com',
+        adminUid: 'admin-uid',
+        templateSnapshot: tpl,
+      },
+      'nosnap@example.com': {
+        ...missingSnapshot,
+        adminUid: 'admin-uid',
+        templateSnapshot: undefined as unknown as SharedOfferRecord['templateSnapshot'],
+      },
+      'stalerevoked@example.com': {
+        ...staleRevoked,
+        revoked: true,
+        adminUid: 'admin-uid',
+        templateSnapshot: tpl,
+      },
+    },
+    blockedEmails: new Set(['blocked@example.com']),
+  });
+
+  assert.deepEqual(
+    audit.needsSync.map((i) => i.email).sort(),
+    ['missing@example.com', 'mixedcase@example.com', 'nosnap@example.com', 'stalerevoked@example.com']
+  );
+  assert.equal(audit.syncedEmails.has('healthy@example.com'), true);
+  assert.equal(audit.syncedEmails.has('missing@example.com'), false);
+  assert.match(audit.reasonsByEmail['mixedcase@example.com'], /non-lowercase/i);
+  assert.match(audit.reasonsByEmail['stalerevoked@example.com'], /revoked/i);
+  assert.equal(audit.reasonsByEmail['blocked@example.com'], undefined);
+
+  // Zero-loss merge preserves reissue metadata alongside acceptances & download count
+  const merged = mergeAllInternSources({
+    cloudInterns: [
+      {
+        ...healthy,
+        status: 'sent',
+        downloadCount: 1,
+        reissuedAt: 1700000100000,
+        reissueCount: 2,
+      },
+    ],
+    sharedOffersMap: {
+      'healthy@example.com': {
+        ...healthy,
+        status: 'accepted',
+        downloadCount: 3,
+        acceptedSignature: 'Healthy Learner',
+        reissuedAt: 1700000090000,
+        reissueCount: 1,
+        adminUid: 'admin-uid',
+        templateSnapshot: tpl,
+      },
+    },
+  }).merged[0];
+  assert.equal(merged.status, 'accepted');
+  assert.equal(merged.downloadCount, 3);
+  assert.equal(merged.acceptedSignature, 'Healthy Learner');
+  assert.equal(merged.reissuedAt, 1700000100000);
+  assert.equal(merged.reissueCount, 2);
+
+  // Verify UI wiring for reissue & learner check-again controls
+  const internsSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/InternsView.tsx'),
+    'utf8'
+  );
+  assert.match(internsSource, /Sync & Reissue All/);
+  assert.match(internsSource, /Reissue Selected/);
+  assert.match(internsSource, /Needs Reissue/);
+
+  const drawerSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/InternDetailDrawer.tsx'),
+    'utf8'
+  );
+  assert.match(drawerSource, /Reissue Offer/);
+  assert.match(drawerSource, /Reissue & Sync Now/);
+  assert.match(drawerSource, /Cloud Live/);
+
+  const securitySource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/SecurityView.tsx'),
+    'utf8'
+  );
+  assert.match(securitySource, /onReissueIntern/);
+
+  const notifSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/NotificationsView.tsx'),
+    'utf8'
+  );
+  assert.match(notifSource, /onReissueIntern/);
+
+  const learnerSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/LearnerPortalView.tsx'),
+    'utf8'
+  );
+  assert.match(learnerSource, /Check Again/);
+  assert.match(learnerSource, /onRefreshOffer/);
+
+  const storageSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/lib/storage.ts'),
+    'utf8'
+  );
+  assert.match(storageSource, /export async function reissueOffersInCloud/);
+  assert.match(storageSource, /export async function fetchSingleSharedOfferForLearner/);
+});
+
 
 
 

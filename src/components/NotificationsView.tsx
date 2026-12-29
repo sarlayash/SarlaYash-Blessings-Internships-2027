@@ -9,6 +9,7 @@ import {
   Mail,
   MessageSquare,
   Pencil,
+  RotateCcw,
   Send,
   ShieldCheck,
   Unlock,
@@ -30,12 +31,14 @@ interface NotificationsViewProps {
   interns?: InternRecord[];
   loading: boolean;
   blockedEmails: Set<string>;
+  unsyncedReasons?: Record<string, string>;
   onMarkRead: (notifId: string) => void;
   onMarkAllRead: () => void;
   onBlockUser: (email: string, name?: string, reason?: string) => void;
   onUnblockUser: (email: string) => void;
   onAddToList?: (name: string, email: string) => Promise<boolean | void>;
   onOpenIntern?: (email: string) => void;
+  onReissueIntern?: (email: string) => Promise<void>;
   onOpenSecurity: () => void;
 }
 
@@ -99,12 +102,14 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   interns = [],
   loading,
   blockedEmails,
+  unsyncedReasons = {},
   onMarkRead,
   onMarkAllRead,
   onBlockUser,
   onUnblockUser,
   onAddToList,
   onOpenIntern,
+  onReissueIntern,
   onOpenSecurity,
 }) => {
   const { isMobileMode } = useDeviceMode();
@@ -113,6 +118,17 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   const [draftName, setDraftName] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
   const [addingBusy, setAddingBusy] = useState(false);
+  const [reissuingEmail, setReissuingEmail] = useState<string | null>(null);
+
+  const handleReissueClick = async (email: string) => {
+    if (!onReissueIntern) return;
+    setReissuingEmail(email);
+    try {
+      await onReissueIntern(email);
+    } finally {
+      setReissuingEmail(null);
+    }
+  };
 
   const issuedEmails = useMemo(
     () => new Set(interns.map((i) => i.email.trim().toLowerCase())),
@@ -360,6 +376,22 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                         >
                           <Pencil className="w-3 h-3" />
                           In List · Edit
+                        </button>
+                      )}
+                      {isLearnerActor && !isBlocked && isIssued && onReissueIntern && (
+                        <button
+                          type="button"
+                          disabled={reissuingEmail === actorEmail}
+                          onClick={() => void handleReissueClick(actorEmail)}
+                          title={unsyncedReasons[actorEmail] || 'Reissue offer letter to learner'}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium rounded border cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                            unsyncedReasons[actorEmail]
+                              ? 'text-[#92400E] bg-[#FFFBEB] border-[#FCD34D] hover:bg-[#FEF3C7]'
+                              : 'text-[#334155] bg-white border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                          }`}
+                        >
+                          <RotateCcw className={`w-3 h-3 ${reissuingEmail === actorEmail ? 'animate-spin' : ''}`} />
+                          Reissue
                         </button>
                       )}
                       {isLearnerActor && !isBlocked && !isIssued && onAddToList && (

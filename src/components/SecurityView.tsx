@@ -5,6 +5,7 @@ import {
   Copy,
   ExternalLink,
   Pencil,
+  RotateCcw,
   ShieldCheck,
   Unlock,
   UserPlus,
@@ -20,10 +21,12 @@ interface SecurityViewProps {
   interns: InternRecord[];
   notifications: AppNotification[];
   rulesCopied: boolean;
+  unsyncedReasons?: Record<string, string>;
   onBlockEmail: (email: string, name?: string, reason?: string) => Promise<void>;
   onUnblockEmail: (email: string) => Promise<void>;
   onAddToList?: (name: string, email: string) => Promise<boolean | void>;
   onOpenIntern?: (email: string) => void;
+  onReissueIntern?: (email: string) => Promise<void>;
   onCopyRules: () => void;
 }
 
@@ -32,10 +35,12 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
   interns,
   notifications,
   rulesCopied,
+  unsyncedReasons = {},
   onBlockEmail,
   onUnblockEmail,
   onAddToList,
   onOpenIntern,
+  onReissueIntern,
   onCopyRules,
 }) => {
   const { isMobileMode } = useDeviceMode();
@@ -44,6 +49,7 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
   const [reason, setReason] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [busyEmail, setBusyEmail] = useState<string | null>(null);
+  const [reissuingEmail, setReissuingEmail] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [addingEmail, setAddingEmail] = useState<string | null>(null);
   const [draftName, setDraftName] = useState('');
@@ -152,6 +158,16 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
       }
     } finally {
       setBusyEmail(null);
+    }
+  };
+
+  const handleReissueClick = async (targetEmail: string) => {
+    if (!onReissueIntern) return;
+    setReissuingEmail(targetEmail);
+    try {
+      await onReissueIntern(targetEmail);
+    } finally {
+      setReissuingEmail(null);
     }
   };
 
@@ -433,15 +449,34 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
                     Last seen {formatShortDateTime(actor.lastAt)} ({actor.eventCount} events)
                   </div>
 
-                  {!isBlocked && actor.hasOffer && onOpenIntern && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenIntern(actor.email)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-[12px] font-medium text-[#1E3A8A] bg-[#EFF6FF] border border-[#BFDBFE] rounded-md cursor-pointer"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                      View / Edit
-                    </button>
+                  {!isBlocked && actor.hasOffer && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {onOpenIntern && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenIntern(actor.email)}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 text-[12px] font-medium text-[#1E3A8A] bg-[#EFF6FF] border border-[#BFDBFE] rounded-md cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          View / Edit
+                        </button>
+                      )}
+                      {onReissueIntern && (
+                        <button
+                          type="button"
+                          disabled={reissuingEmail === actor.email}
+                          onClick={() => void handleReissueClick(actor.email)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-2 text-[12px] font-medium rounded-md border cursor-pointer disabled:opacity-50 ${
+                            unsyncedReasons[actor.email]
+                              ? 'text-[#92400E] bg-[#FFFBEB] border-[#FCD34D]'
+                              : 'text-[#334155] bg-white border-[#CBD5E1]'
+                          }`}
+                        >
+                          <RotateCcw className={`w-3.5 h-3.5 ${reissuingEmail === actor.email ? 'animate-spin' : ''}`} />
+                          {unsyncedReasons[actor.email] ? 'Reissue (Sync)' : 'Reissue'}
+                        </button>
+                      )}
+                    </div>
                   )}
 
                   {!isBlocked && !actor.hasOffer && onAddToList && (
@@ -562,6 +597,22 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
                               >
                                 <Pencil className="w-3.5 h-3.5" />
                                 View / Edit
+                              </button>
+                            )}
+                            {!isBlocked && actor.hasOffer && onReissueIntern && (
+                              <button
+                                type="button"
+                                disabled={reissuingEmail === actor.email}
+                                onClick={() => void handleReissueClick(actor.email)}
+                                title={unsyncedReasons[actor.email] || 'Reissue offer letter to learner'}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium rounded border cursor-pointer disabled:opacity-50 ${
+                                  unsyncedReasons[actor.email]
+                                    ? 'text-[#92400E] bg-[#FFFBEB] border-[#FCD34D] hover:bg-[#FEF3C7]'
+                                    : 'text-[#334155] bg-white border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                                }`}
+                              >
+                                <RotateCcw className={`w-3.5 h-3.5 ${reissuingEmail === actor.email ? 'animate-spin' : ''}`} />
+                                Reissue
                               </button>
                             )}
                             {!isBlocked && !actor.hasOffer && onAddToList && (

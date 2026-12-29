@@ -283,6 +283,8 @@ function sharedOfferToInternRecord(shared: SharedOfferRecord): InternRecord {
     revoked: shared.revoked,
     revokedAt: shared.revokedAt,
     revokedReason: shared.revokedReason,
+    reissuedAt: shared.reissuedAt,
+    reissueCount: shared.reissueCount,
   };
 }
 
@@ -339,6 +341,10 @@ function mergeTwoInternRecords(base: InternRecord, incoming: InternRecord): Inte
     revokedAt: mergedRevoked === false ? undefined : newer.revokedAt || older.revokedAt,
     revokedReason:
       mergedRevoked === false ? undefined : newer.revokedReason || older.revokedReason,
+    reissuedAt:
+      Math.max(Number(base.reissuedAt) || 0, Number(incoming.reissuedAt) || 0) || undefined,
+    reissueCount:
+      Math.max(Number(base.reissueCount) || 0, Number(incoming.reissueCount) || 0) || undefined,
     createdAt: Math.min(
       base.createdAt || Number.MAX_SAFE_INTEGER,
       incoming.createdAt || Number.MAX_SAFE_INTEGER
@@ -480,4 +486,92 @@ export function dedupeNewInternEntries(
 
   return { unique, skippedCount };
 }
+
+export interface OfferSyncAuditResult {
+  /** Active (non-blocked) interns whose Cloud `offers/{emailLower}` doc is missing or unhealthy. */
+  needsSync: InternRecord[];
+  /** Normalized emails confirmed healthy and readable in Cloud `offers/{emailLower}`. */
+  syncedEmails: Set<string>;
+  /** Human-readable explanation per normalized email that needs sync or reissue. */
+  reasonsByEmail: Record<string, string>;
+}
+
+/**
+ * Compares active intern records against TRUE Cloud Firestore `offers` documents keyed by
+ * exact Firestore document ID (`d.id`). Never pass localStorage-merged maps here, so silent
+ * cloud desyncs (missing doc, mixed-case doc ID, missing templateSnapshot, or stale revoked
+ * flag) are always caught and repaired for learner Google sign-in.
+ */
+export function findInternsNeedingOfferSync(params: {
+  interns: InternRecord[];
+  cloudOffersByDocId: Record<string, SharedOfferRecord>;
+  blockedEmails?: Set<string>;
+}): OfferSyncAuditResult {
+  const {
+    interns,
+    cloudOffersByDocId,
+    blockedEmails = new Set<string>(),
+  } = params;
+
+  const needsSync: InternRecord[] = [];
+  const syncedEmails = new Set<string>();
+  const reasonsByEmail: Record<string, string> = {};
+
+  // Detect any legacy non-lowercase doc IDs whose email matches an active intern
+  const nonLowerDocIdsByEmail = new Map<string, string>();
+  Object.entries(cloudOffersByDocId).forEach(([docId, docData]) => {
+    const emailLower = normalizeEmail(docData?.email || docId);
+    if (emailLower && docId !== emailLower) {
+      nonLowerDocIdsByEmail.set(emailLower, docId);
+    }
+  });
+
+  for (const intern of interns) {
+    const emailLower = normalizeEmail(intern.email);
+    if (!emailLower) continue;
+
+    // Skip intentionally blocked or revoked users so they are never auto-republished
+    if (blockedEmails.has(emailLower) || intern.revoked === true) {
+      continue;
+    }
+
+    const cloudDoc = cloudOffersByDocId[emailLower];
+    if (!cloudDoc) {
+      needsSync.push(intern);
+      reasonsByEmail[emailLower] = nonLowerDocIdsByEmail.has(emailLower)
+        ? 'Stored under a non-lowercase Cloud ID — reissue so learner can access it'
+        : 'Missing from Cloud offers — learner sees "No offer letter issued yet"';
+      continue;
+    }
+
+    if (cloudDoc.revoked === true) {
+      needsSync.push(intern);
+      reasonsByEmail[emailLower] = 'Marked revoked in Cloud — reissue to restore learner access';
+      continue;
+    }
+
+    if (normalizeEmail(cloudDoc.email) !== emailLower) {
+      needsSync.push(intern);
+      reasonsByEmail[emailLower] = 'Email field mismatch in Cloud offer — reissue to repair';
+      continue;
+    }
+
+    if (!cloudDoc.offerRef || cloudDoc.offerRef === 'PENDING') {
+      needsSync.push(intern);
+      reasonsByEmail[emailLower] = 'Missing offer reference in Cloud — reissue to repair';
+      continue;
+    }
+
+    if (!cloudDoc.templateSnapshot || !cloudDoc.templateSnapshot.companyName) {
+      needsSync.push(intern);
+      reasonsByEmail[emailLower] = 'Missing letterhead template snapshot in Cloud — reissue to repair';
+      continue;
+    }
+
+    syncedEmails.add(emailLower);
+  }
+
+  return { needsSync, syncedEmails, reasonsByEmail };
+}
+
 

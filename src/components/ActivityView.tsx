@@ -24,6 +24,7 @@ const ACTION_LABELS: Record<ActivityEntry['action'], string> = {
   user_blocked: 'User Blocked',
   user_unblocked: 'User Unblocked',
   offer_revoked: 'Offer Revoked',
+  offer_reissued: 'Offer Reissued',
   bulletin_published: 'Bulletin Published',
   bulletin_updated: 'Bulletin Updated',
   bulletin_deleted: 'Bulletin Deleted',

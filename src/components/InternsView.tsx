@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Ban,
   CheckCircle2,
   Download,
@@ -7,6 +8,7 @@ import {
   FileArchive,
   Mail,
   Plus,
+  RotateCcw,
   Search,
   Send,
   Trash2,
@@ -29,12 +31,15 @@ interface InternsViewProps {
   template: OfferTemplate;
   loading: boolean;
   blockedEmails: Set<string>;
+  unsyncedReasons?: Record<string, string>;
+  reissuingOffers?: boolean;
   onQuickAdd: (name: string, email: string) => Promise<boolean | void>;
   onOpenBulkModal: () => void;
   onSelectIntern: (intern: InternRecord) => void;
   onDownloadPdf: (intern: InternRecord) => Promise<void>;
   onDownloadZip: (interns: InternRecord[]) => Promise<void>;
   onMarkSentBatch: (interns: InternRecord[]) => Promise<void>;
+  onReissueOffers?: (interns: InternRecord[]) => Promise<void>;
   onDeleteBatch: (interns: InternRecord[]) => void;
   onStartDispatch: () => void;
   onSendIntern: (intern: InternRecord) => void;
@@ -49,12 +54,15 @@ export const InternsView: React.FC<InternsViewProps> = ({
   template,
   loading,
   blockedEmails,
+  unsyncedReasons = {},
+  reissuingOffers = false,
   onQuickAdd,
   onOpenBulkModal,
   onSelectIntern,
   onDownloadPdf,
   onDownloadZip,
   onMarkSentBatch,
+  onReissueOffers,
   onDeleteBatch,
   onStartDispatch,
   onSendIntern,
@@ -71,6 +79,26 @@ export const InternsView: React.FC<InternsViewProps> = ({
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [zipping, setZipping] = useState(false);
+  const [reissuingId, setReissuingId] = useState<string | null>(null);
+
+  const unsyncedInterns = useMemo(
+    () =>
+      interns.filter((i) => {
+        const emailLower = i.email.trim().toLowerCase();
+        return Boolean(unsyncedReasons[emailLower]) && !i.revoked && !blockedEmails.has(emailLower);
+      }),
+    [interns, unsyncedReasons, blockedEmails]
+  );
+
+  const handleReissueSingle = async (intern: InternRecord) => {
+    if (!onReissueOffers) return;
+    setReissuingId(intern.id);
+    try {
+      await onReissueOffers([intern]);
+    } finally {
+      setReissuingId(null);
+    }
+  };
 
   const counts = useMemo(() => {
     const ready = interns.filter((i) => i.status === 'ready').length;
@@ -305,6 +333,37 @@ export const InternsView: React.FC<InternsViewProps> = ({
         )}
       </section>
 
+      {/* Cloud Sync / Reissue Banner when any active intern is missing from Cloud offers */}
+      {unsyncedInterns.length > 0 && onReissueOffers && (
+        <section
+          role="alert"
+          className="bg-[#FFFBEB] border border-[#FDE68A] rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-[12.5px] sm:text-[13px] text-[#92400E]"
+        >
+          <div className="flex items-start gap-2.5 flex-1 min-w-0">
+            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-[#B45309]" />
+            <div className="space-y-0.5 min-w-0">
+              <p className="font-semibold text-[#78350F]">
+                {unsyncedInterns.length} offer letter{unsyncedInterns.length === 1 ? '' : 's'} not synced to Cloud learner access
+              </p>
+              <p className="text-[12px] text-[#92400E]/90 leading-relaxed">
+                Learners listed as Needs Reissue will see &ldquo;No offer letter issued yet&rdquo; when signing in with Google. Reissuing preserves all offer references, downloads, and acceptances.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={reissuingOffers}
+            onClick={() => void onReissueOffers(unsyncedInterns)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[12px] font-semibold text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <RotateCcw className={`w-3.5 h-3.5 ${reissuingOffers ? 'animate-spin' : ''}`} />
+            {reissuingOffers
+              ? 'Syncing…'
+              : `Sync & Reissue All (${unsyncedInterns.length})`}
+          </button>
+        </section>
+      )}
+
       {/* Toolbar + Data Table */}
       <section className="bg-white border border-[#E2E8F0] rounded-lg overflow-hidden">
         {/* Filter & Search bar */}
@@ -445,6 +504,20 @@ export const InternsView: React.FC<InternsViewProps> = ({
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 Mark Sent
               </button>
+              {onReissueOffers && (
+                <button
+                  type="button"
+                  disabled={reissuingOffers}
+                  onClick={async () => {
+                    await onReissueOffers(selectedInterns);
+                    setSelectedIds(new Set());
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-[#92400E] bg-white border border-[#FCD34D] rounded hover:bg-[#FFFBEB] cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Reissue Selected
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onDeleteBatch(selectedInterns)}
@@ -500,9 +573,9 @@ export const InternsView: React.FC<InternsViewProps> = ({
           <ul className="divide-y divide-[#E2E8F0]">
             {filtered.map((intern) => {
               const resolved = resolveOfferForIntern(template, intern);
-              const isBlocked =
-                Boolean(intern.revoked) ||
-                blockedEmails.has(intern.email.trim().toLowerCase());
+              const emailLower = intern.email.trim().toLowerCase();
+              const isBlocked = Boolean(intern.revoked) || blockedEmails.has(emailLower);
+              const syncReason = !isBlocked ? unsyncedReasons[emailLower] : undefined;
               const statusText = isBlocked
                 ? 'Blocked'
                 : intern.status === 'accepted'
@@ -548,7 +621,19 @@ export const InternsView: React.FC<InternsViewProps> = ({
                       <span className="font-mono text-[#475569]">{intern.offerRef}</span>
                       <span>·</span>
                       <span className="truncate max-w-full">{resolved.role}</span>
+                      {intern.reissuedAt && (
+                        <>
+                          <span>·</span>
+                          <span className="text-[#475569]">Reissued</span>
+                        </>
+                      )}
                     </div>
+                    {syncReason && (
+                      <div className="text-[11.5px] font-medium text-[#B45309] flex items-center gap-1 pt-0.5">
+                        <AlertTriangle className="w-3 h-3 shrink-0" />
+                        <span>Needs Reissue</span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-3 gap-2">
@@ -590,7 +675,22 @@ export const InternsView: React.FC<InternsViewProps> = ({
                           intern.updatedAt
                       )}
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
+                      {!isBlocked && onReissueOffers && (
+                        <button
+                          type="button"
+                          disabled={reissuingId === intern.id || reissuingOffers}
+                          onClick={() => void handleReissueSingle(intern)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium rounded border cursor-pointer disabled:opacity-50 ${
+                            syncReason
+                              ? 'text-[#92400E] bg-[#FFFBEB] border-[#FCD34D]'
+                              : 'text-[#334155] bg-white border-[#CBD5E1]'
+                          }`}
+                        >
+                          <RotateCcw className={`w-3 h-3 ${reissuingId === intern.id ? 'animate-spin' : ''}`} />
+                          Reissue
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onToggleBlockIntern(intern, !isBlocked)}
@@ -642,9 +742,9 @@ export const InternsView: React.FC<InternsViewProps> = ({
               <tbody className="divide-y divide-[#F1F5F9] text-[13px]">
                 {filtered.map((intern) => {
                   const resolved = resolveOfferForIntern(template, intern);
-                  const isBlocked =
-                    Boolean(intern.revoked) ||
-                    blockedEmails.has(intern.email.trim().toLowerCase());
+                  const emailLower = intern.email.trim().toLowerCase();
+                  const isBlocked = Boolean(intern.revoked) || blockedEmails.has(emailLower);
+                  const syncReason = !isBlocked ? unsyncedReasons[emailLower] : undefined;
                   const statusText = isBlocked
                     ? 'Blocked'
                     : intern.status === 'accepted'
@@ -709,6 +809,17 @@ export const InternsView: React.FC<InternsViewProps> = ({
                             · {intern.downloadCount}× PDF
                           </span>
                         )}
+                        {intern.reissuedAt && (
+                          <span className="text-[11px] text-[#64748B] ml-1.5">
+                            · Reissued
+                          </span>
+                        )}
+                        {syncReason && (
+                          <div className="text-[11px] font-medium text-[#B45309] flex items-center gap-1 mt-0.5" title={syncReason}>
+                            <AlertTriangle className="w-3 h-3 shrink-0" />
+                            <span>Needs Reissue</span>
+                          </div>
+                        )}
                         {intern.acceptedSignature && intern.status === 'accepted' && (
                           <div className="text-[11px] text-[#15803D] truncate max-w-[160px]">
                             Signed: {intern.acceptedSignature}
@@ -754,6 +865,22 @@ export const InternsView: React.FC<InternsViewProps> = ({
                           >
                             <Mail className="w-4 h-4" />
                           </button>
+                          {!isBlocked && onReissueOffers && (
+                            <button
+                              type="button"
+                              disabled={reissuingId === intern.id || reissuingOffers}
+                              onClick={() => void handleReissueSingle(intern)}
+                              className={`p-1.5 rounded transition-colors cursor-pointer disabled:opacity-50 ${
+                                syncReason
+                                  ? 'text-[#B45309] bg-[#FFFBEB] hover:bg-[#FEF3C7]'
+                                  : 'text-[#475569] hover:text-[#0F172A] hover:bg-[#E2E8F0]/70'
+                              }`}
+                              title={syncReason ? `Reissue offer (${syncReason})` : 'Reissue offer letter to learner'}
+                              aria-label={`Reissue offer letter for ${intern.name}`}
+                            >
+                              <RotateCcw className={`w-4 h-4 ${reissuingId === intern.id ? 'animate-spin' : ''}`} />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => onToggleBlockIntern(intern, !isBlocked)}

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Ban,
   Check,
   CheckCircle2,
@@ -8,6 +9,7 @@ import {
   ExternalLink,
   Mail,
   Printer,
+  RotateCcw,
   Trash2,
   Unlock,
   X,
@@ -32,9 +34,12 @@ interface InternDetailDrawerProps {
   existingInterns?: InternRecord[];
   template: OfferTemplate;
   isBlocked: boolean;
+  syncWarning?: string;
+  cloudConfirmed?: boolean;
   onClose: () => void;
   onDownloadPdf: (intern: InternRecord) => Promise<void>;
   onMarkSent: (intern: InternRecord) => Promise<void>;
+  onReissue?: (intern: InternRecord) => Promise<void>;
   onSaveOverrides: (
     internId: string,
     updates: Partial<Omit<InternRecord, 'id'>>
@@ -49,9 +54,12 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
   existingInterns = [],
   template,
   isBlocked,
+  syncWarning,
+  cloudConfirmed,
   onClose,
   onDownloadPdf,
   onMarkSent,
+  onReissue,
   onSaveOverrides,
   onRequestDelete,
   onToggleBlock,
@@ -61,7 +69,18 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
   const [tab, setTab] = useState<'preview' | 'email' | 'customize'>('preview');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [reissuing, setReissuing] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const handleReissueClick = async () => {
+    if (!onReissue || !intern || isBlocked) return;
+    setReissuing(true);
+    try {
+      await onReissue(intern);
+    } finally {
+      setReissuing(false);
+    }
+  };
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -217,6 +236,24 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
               <span className="font-mono tabular-nums">{intern.offerRef}</span>
               <span aria-hidden="true">·</span>
               <span className={`font-medium ${statusColor}`}>{statusLabel}</span>
+              {!isBlocked && syncWarning && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-semibold text-[#B45309]">Needs Reissue</span>
+                </>
+              )}
+              {!isBlocked && !syncWarning && cloudConfirmed && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-[#15803D] font-medium">Cloud Live</span>
+                </>
+              )}
+              {!isMobileMode && intern.reissuedAt && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>Reissued {formatShortDateTime(intern.reissuedAt)}</span>
+                </>
+              )}
               {!isMobileMode && intern.sentAt && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -288,6 +325,21 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
                 <Printer className="w-3.5 h-3.5" />
                 Print
               </button>
+              {!isBlocked && onReissue && (
+                <button
+                  type="button"
+                  disabled={reissuing}
+                  onClick={() => void handleReissueClick()}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 text-[12.5px] font-medium rounded-md border transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 ${
+                    syncWarning
+                      ? 'text-[#92400E] bg-[#FFFBEB] border-[#FCD34D] hover:bg-[#FEF3C7]'
+                      : 'text-[#0F172A] bg-white border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                  }`}
+                >
+                  <RotateCcw className={`w-3.5 h-3.5 ${reissuing ? 'animate-spin' : ''}`} />
+                  {reissuing ? 'Reissuing…' : 'Reissue Offer'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onToggleBlock(intern, !isBlocked)}
@@ -316,6 +368,25 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
 
         {/* Body */}
         <div className={`flex-1 overflow-y-auto overflow-x-hidden min-w-0 ${isMobileMode ? 'p-3 pb-6' : 'p-6'}`}>
+          {!isBlocked && syncWarning && onReissue && (
+            <div className="max-w-[794px] mx-auto mb-4 bg-[#FFFBEB] border border-[#FDE68A] rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-[12.5px] sm:text-[13px] text-[#92400E]">
+              <div className="flex items-start gap-2 min-w-0 flex-1">
+                <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-[#B45309]" />
+                <span>
+                  <strong>Cloud sync needed:</strong> {syncWarning}
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={reissuing}
+                onClick={() => void handleReissueClick()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-semibold text-white bg-[#0F172A] rounded hover:bg-[#1E293B] cursor-pointer whitespace-nowrap disabled:opacity-60"
+              >
+                <RotateCcw className={`w-3.5 h-3.5 ${reissuing ? 'animate-spin' : ''}`} />
+                {reissuing ? 'Reissuing…' : 'Reissue & Sync Now'}
+              </button>
+            </div>
+          )}
           {isBlocked && (
             <div className="max-w-[794px] mx-auto mb-4 bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-[12.5px] sm:text-[13px] text-[#991B1B]">
               <span>
@@ -623,7 +694,7 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
                 />
               </div>
 
-              <div className="pt-4 border-t border-[#E2E8F0] flex items-center justify-between gap-4">
+              <div className="pt-4 border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={() => onRequestDelete(intern)}
@@ -632,13 +703,26 @@ export const InternDetailDrawer: React.FC<InternDetailDrawerProps> = ({
                   <Trash2 className="w-4 h-4" />
                   Remove intern
                 </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-4 py-2 text-[13px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] transition-colors cursor-pointer disabled:opacity-60"
-                >
-                  {saving ? 'Saving…' : 'Save Changes'}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {isMobileMode && !isBlocked && onReissue && (
+                    <button
+                      type="button"
+                      disabled={reissuing}
+                      onClick={() => void handleReissueClick()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium text-[#92400E] bg-[#FFFBEB] border border-[#FCD34D] rounded-md cursor-pointer disabled:opacity-60"
+                    >
+                      <RotateCcw className={`w-3.5 h-3.5 ${reissuing ? 'animate-spin' : ''}`} />
+                      {reissuing ? 'Reissuing…' : 'Reissue Offer'}
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="px-4 py-2 text-[13px] font-medium text-white bg-[#0F172A] rounded-md hover:bg-[#1E293B] transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    {saving ? 'Saving…' : 'Save Changes'}
+                  </button>
+                </div>
               </div>
             </form>
           )}

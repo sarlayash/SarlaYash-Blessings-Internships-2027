@@ -13,6 +13,7 @@ import {
   Megaphone,
   MessageSquare,
   Play,
+  RefreshCw,
   Send,
   ShieldCheck,
   UserCheck,
@@ -56,6 +57,7 @@ interface LearnerPortalViewProps {
   onMarkAllNotifsRead: () => void;
   onMarkBulletinRead: (bulletinId: string) => void;
   onMarkAllBulletinsRead: () => void;
+  onRefreshOffer?: () => Promise<void>;
   onOpenIntroVideo: () => void;
 }
 
@@ -78,6 +80,7 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
   onMarkAllNotifsRead,
   onMarkBulletinRead,
   onMarkAllBulletinsRead,
+  onRefreshOffer,
   onOpenIntroVideo,
 }) => {
   const { isMobileMode } = useDeviceMode();
@@ -87,7 +90,18 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
   const [acceptNote, setAcceptNote] = useState('');
   const [questionText, setQuestionText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [refreshingOffer, setRefreshingOffer] = useState(false);
   const [cooldownSec, setCooldownSec] = useState(0);
+
+  const handleRefreshClick = async () => {
+    if (!onRefreshOffer || refreshingOffer) return;
+    setRefreshingOffer(true);
+    try {
+      await onRefreshOffer();
+    } finally {
+      setRefreshingOffer(false);
+    }
+  };
 
   useEffect(() => {
     if (cooldownSec <= 0) return;
@@ -542,6 +556,17 @@ export const LearnerPortalView: React.FC<LearnerPortalViewProps> = ({
                   <MessageSquare className="w-4 h-4" />
                   Message Admin
                 </button>
+                {onRefreshOffer && (
+                  <button
+                    type="button"
+                    disabled={refreshingOffer}
+                    onClick={() => void handleRefreshClick()}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 text-[13px] font-medium text-[#0F172A] bg-white border border-[#CBD5E1] rounded-md hover:bg-[#F8FAFC] cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-4 h-4 ${refreshingOffer ? 'animate-spin' : ''}`} />
+                    {refreshingOffer ? 'Checking…' : 'Check Again'}
+                  </button>
+                )}
               </div>
             </section>
 

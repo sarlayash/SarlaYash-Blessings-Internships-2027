@@ -116,6 +116,7 @@ import {
   dedupeNewInternEntries,
   extractInternsFromHistory,
   findDuplicateInternByEmail,
+  findInternsNeedingOfferSync,
   isSyntheticInternId,
   mergeAllInternSources,
 } from './lib/internMerge';
@@ -128,6 +129,7 @@ import {
   deleteInternsBatch,
   deleteSharedOffer,
   fetchOfferRegistryForAdmin,
+  fetchSingleSharedOfferForLearner,
   loadOrCreateTemplate,
   logActivity,
   markAllNotificationsReadCloud,
@@ -137,6 +139,7 @@ import {
   publishBulletin,
   publishSharedOffer,
   recordPdfDownload,
+  reissueOffersInCloud,
   restoreInternsToCloud,
   saveTemplate,
   setOfferRevokedState,
@@ -246,6 +249,9 @@ export default function App() {
 
   // Shared offers, blocking, bulletins & notifications state (for both Admin & Learner)
   const [sharedOffersMap, setSharedOffersMap] = useState<Record<string, SharedOfferRecord>>({});
+  const [cloudSharedOffersByDocId, setCloudSharedOffersByDocId] = useState<Record<string, SharedOfferRecord>>({});
+  const [cloudOffersLoaded, setCloudOffersLoaded] = useState(false);
+  const [reissuingOffers, setReissuingOffers] = useState(false);
   const [adminNotifications, setAdminNotifications] = useState<AppNotification[]>([]);
   const [allHistoryNotifications, setAllHistoryNotifications] = useState<AppNotification[]>([]);
   const [registryRecords, setRegistryRecords] = useState<OfferRegistryRecord[]>([]);
@@ -262,8 +268,11 @@ export default function App() {
   const sessionLoggedRef = useRef<Set<string>>(new Set());
   const questionTimestampsRef = useRef<number[]>([]);
   const restoredEmailsRef = useRef<Set<string>>(new Set());
+  const autoHealedEmailsRef = useRef<Set<string>>(new Set());
   const inFlightEmailsRef = useRef<Set<string>>(new Set());
   const latestCloudInternsRef = useRef<InternRecord[]>([]);
+  const latestSharedOffersRef = useRef<Record<string, SharedOfferRecord>>({});
+  const latestCloudOffersByDocIdRef = useRef<Record<string, SharedOfferRecord>>({});
 
   const role: UserRole | null = getUserRole(user);
 
@@ -348,6 +357,47 @@ export default function App() {
     });
   };
 
+  useEffect(() => {
+    latestSharedOffersRef.current = sharedOffersMap;
+  }, [sharedOffersMap]);
+
+  const recordCloudOfferDocs = (records: InternRecord[], tpl: OfferTemplate, adminUid: string) => {
+    const now = Date.now();
+    const nextCloudPatch: Record<string, SharedOfferRecord> = {};
+    records.forEach((rec) => {
+      const emailLower = rec.email.trim().toLowerCase();
+      const prev = latestSharedOffersRef.current[emailLower];
+      const sharedRecord: SharedOfferRecord = {
+        ...prev,
+        ...rec,
+        email: emailLower,
+        status: prev ? higherStatus(rec.status, prev.status) : rec.status,
+        downloadCount: Math.max(Number(rec.downloadCount) || 0, Number(prev?.downloadCount) || 0),
+        reissuedAt: Math.max(Number(rec.reissuedAt) || 0, Number(prev?.reissuedAt) || 0) || undefined,
+        reissueCount:
+          Math.max(Number(rec.reissueCount) || 0, Number(prev?.reissueCount) || 0) || undefined,
+        revoked: rec.revoked === true,
+        revokedAt: rec.revoked === true ? rec.revokedAt : undefined,
+        revokedReason: rec.revoked === true ? rec.revokedReason : undefined,
+        adminUid,
+        templateSnapshot: tpl,
+        updatedAt: rec.updatedAt || now,
+      };
+      nextCloudPatch[emailLower] = sharedRecord;
+      upsertLocalSharedOffer(sharedRecord);
+    });
+    latestCloudOffersByDocIdRef.current = {
+      ...latestCloudOffersByDocIdRef.current,
+      ...nextCloudPatch,
+    };
+    setCloudSharedOffersByDocId((prev) => ({ ...prev, ...nextCloudPatch }));
+    latestSharedOffersRef.current = {
+      ...latestSharedOffersRef.current,
+      ...nextCloudPatch,
+    };
+    setSharedOffersMap((prev) => ({ ...prev, ...nextCloudPatch }));
+  };
+
   const mirrorOfferForLearner = (
     adminUid: string,
     intern: InternRecord,
@@ -355,22 +405,49 @@ export default function App() {
     notif?: { type: NotificationType; title: string; message: string }
   ) => {
     const emailLower = intern.email.trim().toLowerCase();
-    const existingShared = sharedOffersMap[emailLower];
+    // Read from ref instead of React state closure so concurrent/batch updates never drop fields
+    const existingShared =
+      latestCloudOffersByDocIdRef.current[emailLower] ||
+      latestSharedOffersRef.current[emailLower];
     const sharedRecord: SharedOfferRecord = {
       ...existingShared,
       ...intern,
       email: emailLower,
       status: existingShared ? higherStatus(intern.status, existingShared.status) : intern.status,
       downloadCount: Math.max(intern.downloadCount || 0, existingShared?.downloadCount || 0),
+      reissuedAt:
+        Math.max(Number(intern.reissuedAt) || 0, Number(existingShared?.reissuedAt) || 0) ||
+        undefined,
+      reissueCount:
+        Math.max(Number(intern.reissueCount) || 0, Number(existingShared?.reissueCount) || 0) ||
+        undefined,
       adminUid,
       templateSnapshot: tpl,
       updatedAt: Date.now(),
     };
     upsertLocalSharedOffer(sharedRecord);
+    latestSharedOffersRef.current = {
+      ...latestSharedOffersRef.current,
+      [emailLower]: sharedRecord,
+    };
     setSharedOffersMap((prev) => ({ ...prev, [emailLower]: sharedRecord }));
-    publishSharedOffer(adminUid, sharedRecord, tpl).catch(() => {
-      // Saved locally until rules are published
-    });
+    publishSharedOffer(adminUid, sharedRecord, tpl)
+      .then(() => {
+        latestCloudOffersByDocIdRef.current = {
+          ...latestCloudOffersByDocIdRef.current,
+          [emailLower]: sharedRecord,
+        };
+        setCloudSharedOffersByDocId((prev) => ({ ...prev, [emailLower]: sharedRecord }));
+      })
+      .catch((err) => {
+        if (!isPermissionOrOfflineError(err)) {
+          setDbError(getFriendlyFirebaseError(err));
+        }
+        pushToast(
+          `Saved ${intern.name} locally, but Cloud offer sync failed — click Reissue to retry.`,
+          'error'
+        );
+      });
     if (notif && user?.email) {
       dispatchNotification({
         recipientEmail: emailLower,
@@ -400,6 +477,11 @@ export default function App() {
         setReadBulletinIds(new Set());
         setLearnerBlocked(null);
         setSharedOffersMap({});
+        setCloudSharedOffersByDocId({});
+        setCloudOffersLoaded(false);
+        latestSharedOffersRef.current = {};
+        latestCloudOffersByDocIdRef.current = {};
+        autoHealedEmailsRef.current.clear();
         setActiveInternId(null);
         setDbError(null);
         setUsingLocalMode(false);
@@ -426,6 +508,11 @@ export default function App() {
         setReadBulletinIds(new Set());
         setLearnerBlocked(null);
         setSharedOffersMap({});
+        setCloudSharedOffersByDocId({});
+        setCloudOffersLoaded(false);
+        latestSharedOffersRef.current = {};
+        latestCloudOffersByDocIdRef.current = {};
+        autoHealedEmailsRef.current.clear();
         setActiveInternId(null);
         setDbError(null);
         setUsingLocalMode(false);
@@ -543,16 +630,23 @@ export default function App() {
       (offers) => {
         if (!active) return;
         const map: Record<string, SharedOfferRecord> = { ...loadLocalSharedOffers() };
+        const trueCloudByDocId: Record<string, SharedOfferRecord> = {};
         const currentDeleted = loadDeletedInternEmails(user.uid);
         offers.forEach((o) => {
-          const k = o.email.trim().toLowerCase();
+          const { _docId, ...cleanOffer } = o;
+          trueCloudByDocId[_docId] = cleanOffer;
+          const k = (cleanOffer.email || _docId).trim().toLowerCase();
           if (currentDeleted.has(k)) return;
           const prev = map[k];
-          if (!prev || (o.updatedAt || 0) >= (prev.updatedAt || 0)) {
-            map[k] = o;
-            upsertLocalSharedOffer(o);
+          if (!prev || (cleanOffer.updatedAt || 0) >= (prev.updatedAt || 0)) {
+            map[k] = { ...cleanOffer, email: k };
+            upsertLocalSharedOffer({ ...cleanOffer, email: k });
           }
         });
+        latestCloudOffersByDocIdRef.current = trueCloudByDocId;
+        setCloudSharedOffersByDocId(trueCloudByDocId);
+        setCloudOffersLoaded(true);
+        latestSharedOffersRef.current = map;
         setSharedOffersMap(map);
 
         // If offers collection has previously issued users missing from users/{uid}/interns, restore them automatically
@@ -580,8 +674,12 @@ export default function App() {
           });
         }
       },
-      () => {
-        // Keep local mirror silently if rules aren't published yet
+      (err) => {
+        if (!active) return;
+        setCloudOffersLoaded(false);
+        if (!isPermissionOrOfflineError(err)) {
+          setDbError(getFriendlyFirebaseError(err));
+        }
       }
     );
 
@@ -932,7 +1030,14 @@ export default function App() {
           templateSnapshot: template,
         });
       });
-      syncSharedOffersBatch(user.uid, synced, template).catch(() => {});
+      await syncSharedOffersBatch(user.uid, synced, template)
+        .then(() => {
+          recordCloudOfferDocs(synced, template, user.uid);
+        })
+        .catch((err) => {
+          setDbError(getFriendlyFirebaseError(err));
+          pushToast('Interns saved, but Cloud offer mirror needs reissue.', 'error');
+        });
       // Clear local_* copies immediately; Firestore snapshot will also arrive with cloud docs
       const remaining = loadLocalInterns(user.uid).filter((r) => !r.id.startsWith('local_'));
       saveLocalInterns(user.uid, [...synced, ...remaining]);
@@ -1168,7 +1273,16 @@ export default function App() {
           offerRef: record.offerRef,
         });
       });
-      syncSharedOffersBatch(user.uid, created, template).catch(() => {});
+      syncSharedOffersBatch(user.uid, created, template)
+        .then(() => {
+          recordCloudOfferDocs(created, template, user.uid);
+        })
+        .catch((err) => {
+          if (!isPermissionOrOfflineError(err)) {
+            setDbError(getFriendlyFirebaseError(err));
+          }
+          pushToast('Imported interns, but Cloud offer sync failed — click Sync & Reissue All.', 'error');
+        });
       pushToast(`Imported ${created.length} interns${skippedSuffix}`, 'success');
     } catch (err) {
       if (isPermissionOrOfflineError(err)) {
@@ -1209,7 +1323,20 @@ export default function App() {
           updatedAt: Date.now(),
         });
       });
-      syncSharedOffersBatch(user.uid, interns, stamped).catch(() => {});
+      const activeForMirror = interns.filter(
+        (i) => !i.revoked && !blockedEmailsSet.has(i.email.trim().toLowerCase())
+      );
+      if (activeForMirror.length > 0) {
+        syncSharedOffersBatch(user.uid, activeForMirror, stamped)
+          .then(() => {
+            recordCloudOfferDocs(activeForMirror, stamped, user.uid);
+          })
+          .catch((err) => {
+            if (!isPermissionOrOfflineError(err)) {
+              setDbError(getFriendlyFirebaseError(err));
+            }
+          });
+      }
     }
 
     if (usingLocalMode) {
@@ -2245,6 +2372,235 @@ export default function App() {
     );
   }, [registryRecords, displayedInterns]);
 
+  const offerSyncAudit = useMemo(
+    () =>
+      findInternsNeedingOfferSync({
+        interns: displayedInterns,
+        cloudOffersByDocId: cloudSharedOffersByDocId,
+        blockedEmails: blockedEmailsSet,
+      }),
+    [displayedInterns, cloudSharedOffersByDocId, blockedEmailsSet]
+  );
+
+  // Explicit Admin Reissue handler — preserves ALL progress (offerRef, status, acceptances, downloads)
+  // while atomically republishing to users/{uid}/interns, lowercase offers/{emailLower}, and offer_registry.
+  const handleReissueOffers = async (
+    list: InternRecord[],
+    options?: { silent?: boolean }
+  ) => {
+    if (!user || list.length === 0) return;
+
+    const blockedSkipped = list.filter((i) =>
+      blockedEmailsSet.has(i.email.trim().toLowerCase())
+    );
+    const activeList = list.filter(
+      (i) => !blockedEmailsSet.has(i.email.trim().toLowerCase())
+    );
+
+    if (activeList.length === 0) {
+      if (!options?.silent) {
+        pushToast(
+          'Unblock this user first before reissuing their offer letter.',
+          'error'
+        );
+      }
+      return;
+    }
+
+    if (usingLocalMode) {
+      const now = Date.now();
+      const updatedLocal = activeList.map((item) => ({
+        ...item,
+        revoked: false,
+        revokedAt: undefined,
+        revokedReason: undefined,
+        reissuedAt: now,
+        reissueCount: (Number(item.reissueCount) || 0) + 1,
+        updatedAt: now,
+      }));
+      updatedLocal.forEach((rec) => {
+        upsertLocalSharedOffer({
+          ...rec,
+          adminUid: user.uid,
+          templateSnapshot: template,
+        });
+      });
+      setInterns((prev) => {
+        const byEmail = new Map(
+          updatedLocal.map((u) => [u.email.trim().toLowerCase(), u])
+        );
+        const next = prev.map(
+          (row) => byEmail.get(row.email.trim().toLowerCase()) || row
+        );
+        saveLocalInterns(user.uid, next);
+        return next;
+      });
+      pushToast(
+        'Updated locally — reconnect to Cloud Firestore so learners can sign in.',
+        'error'
+      );
+      return;
+    }
+
+    setReissuingOffers(true);
+    try {
+      const updated = await reissueOffersInCloud(user.uid, activeList, template);
+      recordCloudOfferDocs(updated, template, user.uid);
+
+      const byEmail = new Map(
+        updated.map((u) => [u.email.trim().toLowerCase(), u])
+      );
+      setInterns((prev) => {
+        const seen = new Set<string>();
+        const next = prev.map((row) => {
+          const emailLower = row.email.trim().toLowerCase();
+          const match = byEmail.get(emailLower);
+          if (match) {
+            seen.add(emailLower);
+            return match;
+          }
+          return row;
+        });
+        updated.forEach((u) => {
+          const emailLower = u.email.trim().toLowerCase();
+          if (!seen.has(emailLower)) next.unshift(u);
+        });
+        saveLocalInterns(user.uid, next);
+        return next;
+      });
+
+      updated.forEach((item) => {
+        autoHealedEmailsRef.current.add(item.email.trim().toLowerCase());
+      });
+
+      if (!options?.silent && user.email) {
+        updated.forEach((item) => {
+          dispatchNotification({
+            recipientEmail: item.email.trim().toLowerCase(),
+            actorEmail: user.email || ADMIN_EMAIL,
+            actorName: user.displayName || 'SarlaYash Admin',
+            type: 'offer_updated',
+            title: `Your offer letter (${item.offerRef}) has been reissued`,
+            message: `Your offer letter is live and ready in OfferDesk with the latest letterhead and QR verification. Refresh or open My Offer Letter to view and download.`,
+            offerRef: item.offerRef,
+          });
+        });
+      }
+
+      if (!options?.silent) {
+        const skippedNote =
+          blockedSkipped.length > 0
+            ? ` (${blockedSkipped.length} blocked user${blockedSkipped.length === 1 ? '' : 's'} skipped)`
+            : '';
+        if (updated.length === 1) {
+          pushToast(
+            `Reissued offer letter for ${updated[0].name} (${updated[0].offerRef})${skippedNote}`,
+            'success'
+          );
+        } else {
+          pushToast(
+            `Reissued ${updated.length} offer letters to Cloud Firestore${skippedNote}`,
+            'success'
+          );
+        }
+      }
+    } catch (err) {
+      const msg = getFriendlyFirebaseError(err);
+      setDbError(msg);
+      pushToast(`Failed to reissue offer letter: ${msg}`, 'error');
+    } finally {
+      setReissuingOffers(false);
+    }
+  };
+
+  const handleReissueByEmail = async (email: string) => {
+    const cleanEmail = email.trim().toLowerCase();
+    const target = displayedInterns.find(
+      (i) => i.email.trim().toLowerCase() === cleanEmail
+    );
+    if (!target) {
+      pushToast('This user is not in your interns list yet.', 'neutral');
+      return;
+    }
+    await handleReissueOffers([target]);
+  };
+
+  // Manual re-check for learners on "No offer letter issued yet" screen
+  const handleLearnerRefreshOffer = async () => {
+    if (!user?.email) return;
+    if (learnerBlocked) return;
+    const emailLower = user.email.trim().toLowerCase();
+    try {
+      const cloudOffer = await fetchSingleSharedOfferForLearner(emailLower);
+      if (cloudOffer && !cloudOffer.revoked) {
+        setLearnerOffer(cloudOffer);
+        upsertLocalSharedOffer(cloudOffer);
+        pushToast('Your offer letter is now available!', 'success');
+      } else if (cloudOffer?.revoked) {
+        setLearnerOffer(cloudOffer);
+        setLearnerNotifications([]);
+        setLearnerBulletins([]);
+        pushToast('Access to this offer letter is currently revoked.', 'error');
+      } else {
+        pushToast(
+          `No offer letter found yet for ${emailLower}. Please check again shortly.`,
+          'neutral'
+        );
+      }
+    } catch (err) {
+      pushToast(getFriendlyFirebaseError(err), 'error');
+    }
+  };
+
+  // Auto-heal ANY active intern missing/desynced from true Cloud Firestore `offers/{emailLower}`
+  // Runs once per email per admin session (zero data loss; preserves exact offerRef & progress).
+  useEffect(() => {
+    if (!authReady || !user || role !== 'admin' || usingLocalMode) return;
+    if (!cloudOffersLoaded || dataLoading) return;
+
+    const toHeal = offerSyncAudit.needsSync.filter(
+      (item) => !autoHealedEmailsRef.current.has(item.email.trim().toLowerCase())
+    );
+    if (toHeal.length === 0) return;
+
+    toHeal.forEach((item) =>
+      autoHealedEmailsRef.current.add(item.email.trim().toLowerCase())
+    );
+
+    restoreInternsToCloud(user.uid, toHeal)
+      .then(async (restored) => {
+        const cleanBatch = restored.map((item) => ({
+          ...item,
+          revoked: false,
+          revokedAt: undefined,
+          revokedReason: undefined,
+        }));
+        await syncSharedOffersBatch(user.uid, cleanBatch, template);
+        recordCloudOfferDocs(cleanBatch, template, user.uid);
+        pushToast(
+          `Synced ${cleanBatch.length} offer letter${cleanBatch.length === 1 ? '' : 's'} to Cloud for learner sign-in`,
+          'success'
+        );
+      })
+      .catch((err) => {
+        toHeal.forEach((item) =>
+          autoHealedEmailsRef.current.delete(item.email.trim().toLowerCase())
+        );
+        if (!isPermissionOrOfflineError(err)) {
+          setDbError(getFriendlyFirebaseError(err));
+        }
+      });
+  }, [
+    authReady,
+    user?.uid,
+    role,
+    usingLocalMode,
+    cloudOffersLoaded,
+    dataLoading,
+    offerSyncAudit.needsSync,
+    template,
+  ]);
+
   // Permanently restore any history-recovered interns back into Firestore users/{uid}/interns & offers
   useEffect(() => {
     if (!authReady || !user || role !== 'admin' || usingLocalMode) return;
@@ -2272,10 +2628,18 @@ export default function App() {
       .then((restored) => {
         if (restored.length === 0) return;
         const missingShared = restored.filter(
-          (item) => !sharedOffersMap[item.email.trim().toLowerCase()]
+          (item) => !latestCloudOffersByDocIdRef.current[item.email.trim().toLowerCase()]
         );
         if (missingShared.length > 0) {
-          syncSharedOffersBatch(user.uid, missingShared, template).catch(() => {});
+          syncSharedOffersBatch(user.uid, missingShared, template)
+            .then(() => {
+              recordCloudOfferDocs(missingShared, template, user.uid);
+            })
+            .catch((err) => {
+              if (!isPermissionOrOfflineError(err)) {
+                setDbError(getFriendlyFirebaseError(err));
+              }
+            });
         }
         pushToast(
           `Recovered ${restored.length} previously issued intern${restored.length === 1 ? '' : 's'} into your list`,
@@ -2466,6 +2830,7 @@ export default function App() {
             }
             onMarkBulletinRead={handleMarkBulletinRead}
             onMarkAllBulletinsRead={handleMarkAllBulletinsRead}
+            onRefreshOffer={handleLearnerRefreshOffer}
             onOpenIntroVideo={() => setIntroVideoOpen(true)}
           />
         </Suspense>
@@ -2874,12 +3239,15 @@ export default function App() {
                 template={template}
                 loading={dataLoading}
                 blockedEmails={blockedEmailsSet}
+                unsyncedReasons={cloudOffersLoaded ? offerSyncAudit.reasonsByEmail : undefined}
+                reissuingOffers={reissuingOffers}
                 onQuickAdd={handleQuickAdd}
                 onOpenBulkModal={() => setBulkModalOpen(true)}
                 onSelectIntern={(intern) => setActiveInternId(intern.id)}
                 onDownloadPdf={handleDownloadPdf}
                 onDownloadZip={handleDownloadZip}
                 onMarkSentBatch={handleMarkSentBatch}
+                onReissueOffers={handleReissueOffers}
                 onDeleteBatch={(list) => setDeleteTargets(list)}
                 onStartDispatch={() => {
                   setDispatchFocusIds([]);
@@ -2961,6 +3329,7 @@ export default function App() {
                 interns={displayedInterns}
                 loading={dataLoading && adminNotifications.length === 0}
                 blockedEmails={blockedEmailsSet}
+                unsyncedReasons={cloudOffersLoaded ? offerSyncAudit.reasonsByEmail : undefined}
                 onMarkRead={(id) => handleMarkNotifRead(id, true)}
                 onMarkAllRead={() =>
                   handleMarkAllNotifsRead(ADMIN_EMAIL, adminNotifications, true)
@@ -2973,6 +3342,7 @@ export default function App() {
                 }}
                 onAddToList={handleQuickAdd}
                 onOpenIntern={handleOpenInternByEmail}
+                onReissueIntern={handleReissueByEmail}
                 onOpenSecurity={() => setView('security')}
               />
             )}
@@ -2983,10 +3353,12 @@ export default function App() {
                 interns={displayedInterns}
                 notifications={adminNotifications}
                 rulesCopied={rulesCopied}
+                unsyncedReasons={cloudOffersLoaded ? offerSyncAudit.reasonsByEmail : undefined}
                 onBlockEmail={handleBlockEmail}
                 onUnblockEmail={handleUnblockEmail}
                 onAddToList={handleQuickAdd}
                 onOpenIntern={handleOpenInternByEmail}
+                onReissueIntern={handleReissueByEmail}
                 onCopyRules={handleCopyRules}
               />
             )}
@@ -3077,9 +3449,20 @@ export default function App() {
                 activeIntern.revoked ||
                   blockedEmailsSet.has(activeIntern.email.trim().toLowerCase())
               )}
+              syncWarning={
+                cloudOffersLoaded
+                  ? offerSyncAudit.reasonsByEmail[activeIntern.email.trim().toLowerCase()]
+                  : undefined
+              }
+              cloudConfirmed={
+                cloudOffersLoaded
+                  ? offerSyncAudit.syncedEmails.has(activeIntern.email.trim().toLowerCase())
+                  : undefined
+              }
               onClose={() => setActiveInternId(null)}
               onDownloadPdf={handleDownloadPdf}
               onMarkSent={handleMarkSent}
+              onReissue={(intern) => handleReissueOffers([intern])}
               onSaveOverrides={handleSaveOverrides}
               onRequestDelete={(intern) => setDeleteTargets([intern])}
               onToggleBlock={handleToggleBlockIntern}

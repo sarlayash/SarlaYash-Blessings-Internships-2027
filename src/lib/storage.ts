@@ -626,9 +626,13 @@ export async function publishSharedOffer(
   const emailLower = intern.email.trim().toLowerCase();
   const path = `offers/${emailLower}`;
   const now = Date.now();
+  const clearRevokedPatch = intern.revoked
+    ? {}
+    : { revoked: false, revokedAt: 0, revokedReason: '' };
   try {
     const payload = stripUndefined({
       ...intern,
+      ...clearRevokedPatch,
       email: emailLower,
       adminUid,
       templateSnapshot: sanitizeTemplateForFirestore(template),
@@ -638,9 +642,21 @@ export async function publishSharedOffer(
     // Mirror privacy-safe verification record so QR scans check live revocation status
     const regEntry = buildOfferRegistryEntry(intern, template, now);
     if (regEntry) {
-      await setDoc(offerRegistryDocRef(regEntry.offerRef), stripUndefined(regEntry), {
-        merge: true,
-      }).catch(() => {});
+      await setDoc(
+        offerRegistryDocRef(regEntry.offerRef),
+        stripUndefined({
+          ...regEntry,
+          ...(intern.revoked ? {} : { revokedReason: '' }),
+        }),
+        { merge: true }
+      ).catch((err) => {
+        console.error(
+          'Firestore Error:',
+          JSON.stringify(
+            formatFirestoreError(err, OperationType.WRITE, `offer_registry/${regEntry.offerRef}`)
+          )
+        );
+      });
     }
   } catch (error) {
     console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.WRITE, path)));
@@ -662,10 +678,14 @@ export async function syncSharedOffersBatch(
     const batch = writeBatch(db);
     chunk.forEach((intern) => {
       const emailLower = intern.email.trim().toLowerCase();
+      const clearRevokedPatch = intern.revoked
+        ? {}
+        : { revoked: false, revokedAt: 0, revokedReason: '' };
       batch.set(
         sharedOfferDocRef(emailLower),
         stripUndefined({
           ...intern,
+          ...clearRevokedPatch,
           email: emailLower,
           adminUid,
           templateSnapshot: safeTemplate,
@@ -677,12 +697,133 @@ export async function syncSharedOffersBatch(
       if (regEntry) {
         batch.set(
           offerRegistryDocRef(regEntry.offerRef),
-          stripUndefined(regEntry),
+          stripUndefined({
+            ...regEntry,
+            ...(intern.revoked ? {} : { revokedReason: '' }),
+          }),
           { merge: true }
         );
       }
     });
     await batch.commit();
+  }
+}
+
+/**
+ * Reissues offer letters atomically across `users/{adminUid}/interns`, lowercase
+ * `offers/{emailLower}`, and `offer_registry/{offerRef}` with zero data loss.
+ * Preserves offerRef, status, downloadCount, acceptances, acknowledgments, views,
+ * notes, and original createdAt/issueDate while refreshing the letterhead snapshot
+ * and clearing any stale revoked flag for active (unblocked) interns.
+ */
+export async function reissueOffersInCloud(
+  adminUid: string,
+  interns: InternRecord[],
+  template: OfferTemplate
+): Promise<InternRecord[]> {
+  if (interns.length === 0) return [];
+  const safeTemplate = sanitizeTemplateForFirestore(template);
+  const now = Date.now();
+  const updatedRecords: InternRecord[] = [];
+  const path = 'offers';
+
+  try {
+    // 3 writes per intern (intern doc + shared offer + registry); chunk at 130 (<= 390 writes/batch)
+    for (let i = 0; i < interns.length; i += 130) {
+      const chunk = interns.slice(i, i + 130);
+      const batch = writeBatch(db);
+      chunk.forEach((intern) => {
+        const emailLower = intern.email.trim().toLowerCase();
+        const cleanDocId =
+          intern.id &&
+          !isSyntheticInternId(intern.id) &&
+          /^[A-Za-z0-9_-]{1,128}$/.test(intern.id)
+            ? intern.id
+            : getDeterministicInternDocId(emailLower);
+
+        const nextReissueCount = (Number(intern.reissueCount) || 0) + 1;
+        const cleanRecord: InternRecord = {
+          ...intern,
+          id: cleanDocId,
+          email: emailLower,
+          downloadCount: Number(intern.downloadCount) || 0,
+          createdAt: Number(intern.createdAt) || Number(intern.updatedAt) || now,
+          updatedAt: now,
+          revoked: false,
+          revokedAt: undefined,
+          revokedReason: undefined,
+          reissuedAt: now,
+          reissueCount: nextReissueCount,
+        };
+
+        const internFirestorePayload = stripUndefined({
+          ...cleanRecord,
+          revoked: false,
+          revokedAt: 0,
+          revokedReason: '',
+        });
+        delete (internFirestorePayload as Record<string, unknown>).id;
+
+        batch.set(
+          doc(db, 'users', adminUid, 'interns', cleanDocId),
+          internFirestorePayload,
+          { merge: true }
+        );
+
+        batch.set(
+          sharedOfferDocRef(emailLower),
+          stripUndefined({
+            ...cleanRecord,
+            revoked: false,
+            revokedAt: 0,
+            revokedReason: '',
+            adminUid,
+            templateSnapshot: safeTemplate,
+          }),
+          { merge: true }
+        );
+
+        const regEntry = buildOfferRegistryEntry(cleanRecord, template, now);
+        if (regEntry) {
+          batch.set(
+            offerRegistryDocRef(regEntry.offerRef),
+            stripUndefined({
+              ...regEntry,
+              status: 'active',
+              revokedReason: '',
+            }),
+            { merge: true }
+          );
+        }
+
+        updatedRecords.push(cleanRecord);
+      });
+      await batch.commit();
+    }
+
+    if (updatedRecords.length === 1) {
+      await logActivity(
+        adminUid,
+        'offer_reissued',
+        `Reissued offer letter for ${updatedRecords[0].name} (${updatedRecords[0].offerRef})`,
+        {
+          internName: updatedRecords[0].name,
+          internEmail: updatedRecords[0].email,
+          offerRef: updatedRecords[0].offerRef,
+        }
+      );
+    } else {
+      await logActivity(
+        adminUid,
+        'offer_reissued',
+        `Reissued ${updatedRecords.length} offer letters to Cloud Firestore`
+      );
+    }
+
+    return updatedRecords;
+  } catch (error) {
+    console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.WRITE, path)));
+    throw error;
   }
 }
 
@@ -736,18 +877,41 @@ export function subscribeSharedOfferForLearner(
   );
 }
 
+export type CloudSharedOfferEntry = SharedOfferRecord & { _docId: string };
+
+export async function fetchSingleSharedOfferForLearner(
+  email: string
+): Promise<SharedOfferRecord | null> {
+  const emailLower = email.trim().toLowerCase();
+  const path = `offers/${emailLower}`;
+  try {
+    const snap = await getDoc(sharedOfferDocRef(emailLower));
+    if (!snap.exists()) return null;
+    const data = snap.data() as SharedOfferRecord;
+    return {
+      ...data,
+      id: data.id || snap.id,
+      downloadCount: Number(data.downloadCount) || 0,
+    };
+  } catch (error) {
+    console.error('Firestore Error:', JSON.stringify(formatFirestoreError(error, OperationType.GET, path)));
+    throw error;
+  }
+}
+
 export function subscribeAllSharedOffersForAdmin(
-  onData: (offers: SharedOfferRecord[]) => void,
+  onData: (offers: CloudSharedOfferEntry[]) => void,
   onError: (error: unknown) => void
 ): () => void {
   const path = 'offers';
   return onSnapshot(
     collection(db, 'offers'),
     (snapshot) => {
-      const rows = snapshot.docs.map((d) => {
+      const rows: CloudSharedOfferEntry[] = snapshot.docs.map((d) => {
         const data = d.data() as SharedOfferRecord;
         return {
           ...data,
+          _docId: d.id,
           id: data.id || d.id,
           downloadCount: Number(data.downloadCount) || 0,
         };

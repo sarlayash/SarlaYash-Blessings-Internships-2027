@@ -81,6 +81,8 @@ export interface InternRecord {
   revoked?: boolean;
   revokedAt?: number;
   revokedReason?: string;
+  reissuedAt?: number;
+  reissueCount?: number;
 }
 
 export interface BlockedUserRecord {
@@ -199,6 +201,7 @@ export type ActivityAction =
   | 'user_blocked'
   | 'user_unblocked'
   | 'offer_revoked'
+  | 'offer_reissued'
   | 'bulletin_published'
   | 'bulletin_updated'
   | 'bulletin_deleted';
